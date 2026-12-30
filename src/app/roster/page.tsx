@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { useCouncil } from "@/components/CouncilProvider";
+import ItemTooltip, { ItemIcon, type TooltipState } from "@/components/ItemTooltip";
 import { CLASSES, getSpecLabel, QUALITY_COLORS, STAT_NAMES } from "@/lib/game-data";
 import type { ItemIndexEntry } from "@/lib/types";
 import { parseWowSimsExport } from "@/lib/wowsims";
@@ -40,6 +41,7 @@ export default function RosterPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
   const reload = async () => {
     const d = (await fetch("/api/roster").then((r) => r.json())) as RosterState;
@@ -57,6 +59,11 @@ export default function RosterPage() {
   };
 
   const getItemById = (id: number) => itemMap[id];
+
+  function openTooltip(e: MouseEvent<HTMLElement>, item: ItemIndexEntry, label?: string) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setTooltip({ item, x: rect.left, y: rect.bottom, label });
+  }
 
   useEffect(() => {
     reload().catch(() => {});
@@ -361,11 +368,37 @@ export default function RosterPage() {
                           return (
                             <tr key={slot}>
                               <td className="py-1.5 pr-3 text-slate-500">{SLOT_LABELS[slot]}</td>
-                              <td className="py-1.5 pr-3" style={{ color: cur ? QUALITY_COLORS[cur.quality] : "#64748b" }}>
-                                {cur ? `${cur.name} (ilvl ${cur.ilvl})` : "—"}
+                              <td className="py-1.5 pr-3">
+                                {cur ? (
+                                  <button
+                                    type="button"
+                                    className="inline-flex items-center gap-1.5 text-left hover:underline"
+                                    style={{ color: QUALITY_COLORS[cur.quality] }}
+                                    onClick={(e) => openTooltip(e, cur, `Equipado ahora · ${m.charName}`)}
+                                  >
+                                    <ItemIcon icon={cur.icon} color={QUALITY_COLORS[cur.quality]} size={16} />
+                                    <span>{cur.name}</span>
+                                    <span className="opacity-70">(ilvl {cur.ilvl})</span>
+                                  </button>
+                                ) : (
+                                  <span className="text-slate-600">—</span>
+                                )}
                               </td>
-                              <td className="py-1.5" style={{ color: bis ? QUALITY_COLORS[bis.quality] : "#64748b" }}>
-                                {bis ? `${bis.name} (ilvl ${bis.ilvl})` : "—"}
+                              <td className="py-1.5">
+                                {bis ? (
+                                  <button
+                                    type="button"
+                                    className="inline-flex items-center gap-1.5 text-left hover:underline"
+                                    style={{ color: QUALITY_COLORS[bis.quality] }}
+                                    onClick={(e) => openTooltip(e, bis, `BiS · ${m.charName}`)}
+                                  >
+                                    <ItemIcon icon={bis.icon} color={QUALITY_COLORS[bis.quality]} size={16} />
+                                    <span>{bis.name}</span>
+                                    <span className="opacity-70">(ilvl {bis.ilvl})</span>
+                                  </button>
+                                ) : (
+                                  <span className="text-slate-600">—</span>
+                                )}
                                 {missing && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">Falta</span>}
                               </td>
                             </tr>
@@ -375,11 +408,24 @@ export default function RosterPage() {
                     </table>
                   </div>
                   {m.received.length > 0 && (
-                    <p className="mt-3 text-xs text-slate-400">
-                      Recibidos: {m.received.map((id) => {
+                    <p className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                      <span>Recibidos:</span>
+                      {m.received.map((id) => {
                         const it = getItemById(Number(id));
-                        return it ? `${it.name} (#${it.id})` : `#${id}`;
-                      }).join(", ")}
+                        return it ? (
+                          <button
+                            key={id}
+                            type="button"
+                            className="hover:underline"
+                            style={{ color: QUALITY_COLORS[it.quality] }}
+                            onClick={(e) => openTooltip(e, it, `Recibido · ${m.charName}`)}
+                          >
+                            {it.name} (#{it.id})
+                          </button>
+                        ) : (
+                          <span key={id}>#{id}</span>
+                        );
+                      })}
                     </p>
                   )}
                 </div>
@@ -389,6 +435,7 @@ export default function RosterPage() {
         })}
       </div>
       <p className="text-xs text-slate-600">Stats del índice: {Object.keys(STAT_NAMES).length} stat IDs de WowSims Forever.</p>
+      <ItemTooltip tooltip={tooltip} onClose={() => setTooltip(null)} />
     </div>
   );
 }
