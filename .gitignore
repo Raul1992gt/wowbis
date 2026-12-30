@@ -1,0 +1,17 @@
+﻿# deps
+node_modules
+.next
+.next-dev
+out
+
+# env
+.env
+.env.local
+.env*.local
+
+# generated large source dump (keep built index)
+data/db.json
+
+# local dev state
+data/roster.local.json
+data/config.local.json

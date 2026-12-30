@@ -1,0 +1,57 @@
+# WoWBis · Loot Council (WoW Forever EU)
+
+App para ver de un vistazo a quién le interesa un objeto que acaba de caer:
+- **BiS** marcado desde el JSON de WowSims (`/wse export`)
+- **Equipo actual** desde la Armory de Blizzard (Forever EU) o pegado manualmente
+- **Quién puede usarlo** (clase, tipo de armadura/arma, restricciones del objeto)
+- **A quién le mejora** (puntuación por pesos de stats de la spec, editable)
+- **Marcar recibido** y filtrar por rol/clase
+
+Lectura pública; edición solo council mediante contraseña compartida.
+
+## Stack
+- Next.js 14 (App Router) + TypeScript + Tailwind
+- Persistencia: **Upstash Redis** (una clave `wowbis:roster` + `wowbis:config`); en local sin Redis usa `data/roster.local.json` / `data/config.local.json`
+- Índice de objetos: `data/items.index.json` (7.885 items de `wowsims/forever` `assets/database/db.json`), generado por `npm run build:index`
+
+## Puesta en marcha local
+
+```bash
+npm install
+cp .env.example .env.local   # rellena EDIT_PASSWORD y SESSION_SECRET como mínimo
+npm run dev
+```
+Abre http://localhost:3000. Sin credenciales de Blizzard/Redis la app funciona BiS + equipo actual manual.
+
+## Variables de entorno
+
+| Variable | Para qué |
+| --- | --- |
+| `EDIT_PASSWORD` | Contraseña para entrar como council (4 personas) |
+| `SESSION_SECRET` | Secreto para firmar la cookie de sesión (cadena larga aleatoria) |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Persistencia en Vercel (Marketplace de Upstash las inyecta) |
+| `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET` | OAuth client-credentials para consultar la Armory Forever EU |
+
+### Credenciales de Blizzard (Armory)
+1. Crea una app en https://develop.battle.net/ (gratis).
+2. Añade un cliente OAuth con *Client Credentials Flow*.
+3. Copia Client ID y Client Secret a las env vars de Vercel.
+4. Los nombres de personaje en Forever son `Nombre-Apellido` (sin reino, único en EU) y aparecen en la Armory a partir de nivel 10. La Armory se actualiza al hacer logout.
+
+## Uso
+1. **Acceso council** (arriba a la derecha) → contraseña.
+2. **Roster** → añadir miembro: nombre, `Nombre-Apellido`, clase/spec y pegar el JSON de `/wse export` (BiS). Opcionalmente otro JSON como equipo actual manual.
+3. **Refrescar Armory** por miembro para traer el equipo actual desde Blizzard.
+4. **Buscador de loot** → escribe el nombre o ID del drop → tabla ordenada: BiS → Mejora → Igual → Baja → Ya lo lleva → No usable.
+5. **Pesos** → ajustar los pesos de stats por spec si queréis afinar la heurística.
+
+## Deploy en Vercel
+1. Subir el repo a GitHub e importarlo en Vercel (sin cambiar el comando de build: `npm run build`).
+2. En Vercel → **Storage / Marketplace → Upstash Redis** → *Create & Connect* (inyecta `UPSTASH_REDIS_REST_*`).
+3. Añadir en Settings → Environment Variables: `EDIT_PASSWORD`, `SESSION_SECRET`, `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`.
+4. Deploy. El plan free de Vercel + Upstash cubre de sobra este uso.
+
+## Notas
+- `data/items.index.json` está incluido en el repo para que el build no necesite descargar nada; `data/db.json` (fuente completa de WowSims) está en `.gitignore`. Para regenerar el índice tras un parche: descargar `assets/database/db.json` del repo `wowsims/forever` a `data/db.json` y ejecutar `npm run build:index`.
+- La puntuación de mejora es una heurística configurable, no una simulación DPS. El BiS marcado por WowSims tiene prioridad máxima.
+- Los nombres de objeto vienen en inglés (base de datos de WowSims Forever); la búsqueda admite nombre parcial o ID numérico.
