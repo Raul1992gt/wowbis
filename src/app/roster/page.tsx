@@ -39,6 +39,7 @@ export default function RosterPage() {
   const [form, setForm] = useState<FormState>(emptyForm());
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
@@ -200,19 +201,109 @@ export default function RosterPage() {
   }
 
   async function importJson(file: File) {
+    setError("");
+    setNotice("");
+    setBusy(`Importando ${file.name}...`);
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as RosterState;
-      if (!Array.isArray(parsed.members)) throw new Error("Formato inválido");
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error("El fichero no es un JSON válido.");
+      }
+      const merged = [...(roster?.members || [])];
+      let added = 0;
+      let updated = 0;
+
+      const addOrMerge = (cand: Partial<Member>) => {
+        if (!cand.charName || !cand.name || !cand.classKey || !cand.specKey) return;
+        const norm = cand.charName.trim().toLowerCase();
+        const idx = merged.findIndex((m) => m.id === cand.id || m.charName.trim().toLowerCase() === norm);
+        if (idx >= 0) {
+          merged[idx] = {
+            ...merged[idx],
+            ...cand,
+            id: merged[idx].id,
+            bis: cand.bis && Object.keys(cand.bis).length ? cand.bis : merged[idx].bis,
+            current: cand.current && Object.keys(cand.current).length ? cand.current : merged[idx].current,
+            received: cand.received || merged[idx].received || [],
+          };
+          updated++;
+        } else {
+          merged.push({
+            id: cand.id || `${norm.replace(/\s+/g, "-")}-${Date.now().toString(36)}-${added}`,
+            name: cand.name,
+            charName: cand.charName,
+            region: "eu",
+            classKey: cand.classKey,
+            specKey: cand.specKey,
+            bis: cand.bis || {},
+            current: cand.current || {},
+            currentSource: cand.currentSource || "none",
+            currentUpdatedAt: cand.currentUpdatedAt,
+            received: cand.received || [],
+            notes: cand.notes,
+          });
+          added++;
+        }
+      };
+
+      const data = parsed as { members?: Partial<Member>[] } | Partial<Member>[] | null;
+      let candidates: Partial<Member>[] = [];
+      if (Array.isArray(data)) {
+        candidates = data;
+      } else if (Array.isArray(data?.members)) {
+        candidates = data.members;
+      } else if (parsed && typeof parsed === "object") {
+        // Puede ser un /wse export de WowSims de un compañero
+        let sims;
+        try {
+          sims = parseWowSimsExport(text);
+        } catch {
+          throw new Error("Formato no reconocido: selecciona el JSON exportado desde WoWBis o un /wse export de WowSims.");
+        }
+        const charName = window.prompt("Nombre del personaje en la Armory (Nombre-Apellido):")?.trim();
+        if (!charName) throw new Error("Importación cancelada: falta el nombre del personaje");
+        const name = window.prompt("Nombre visible en el roster:", charName)?.trim() || charName;
+        const classKey = sims.classKey || "warlock";
+        candidates = [{
+          name,
+          charName,
+          classKey,
+          specKey: CLASSES[classKey].specs[0].key,
+          bis: sims.slots,
+          current: {},
+          currentSource: "none",
+          received: [],
+        }];
+      } else {
+        throw new Error("Formato no reconocido");
+      }
+
+      const skipped = candidates.filter((c) => !c.charName || !c.name || !c.classKey || !c.specKey).length;
+      for (const cand of candidates) addOrMerge(cand);
+      if (added + updated === 0) {
+        throw new Error("No se encontraron miembros válidos (faltan name, charName, classKey o specKey).");
+      }
+
       const res = await fetch("/api/roster", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roster: parsed }),
+        body: JSON.stringify({ roster: { version: 1, updatedAt: new Date().toISOString(), members: merged } }),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Error al importar");
       await reload();
+      setNotice(
+        `Importación completada: ${added} nuevos, ${updated} actualizados${skipped ? `, ${skipped} ignorados` : ""}.` +
+          (added + updated > 0 && candidates.length === 1 && !Array.isArray(data) && !data?.members
+            ? " Revisa la spec del miembro importado si no era la primera de su clase."
+            : "")
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error al importar");
+    } finally {
+      setBusy("");
     }
   }
 
@@ -232,13 +323,18 @@ export default function RosterPage() {
             <button className="btn btn-secondary text-xs" onClick={exportJson}>Exportar JSON</button>
             <label className="btn btn-secondary cursor-pointer text-xs">
               Importar JSON
-              <input type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+              <input type="file" accept="application/json" className="sr-only" onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) importJson(file);
+                e.target.value = "";
+              }} />
             </label>
           </div>
         )}
       </div>
 
       {error && <p className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
+      {notice && <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-300">{notice}</p>}
       {busy && <p className="text-sm text-amber-300">{busy}</p>}
 
       {council && (
