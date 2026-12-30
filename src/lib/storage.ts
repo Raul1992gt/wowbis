@@ -20,7 +20,21 @@ function getRedis(): Redis | null {
 }
 
 export function emptyRoster(): RosterState {
-  return { version: 1, updatedAt: new Date().toISOString(), members: [] };
+  return { version: 1, updatedAt: new Date().toISOString(), members: [], groups: [] };
+}
+
+function normalizeRoster(state: RosterState): RosterState {
+  const members = Array.isArray(state.members) ? state.members : [];
+  const validIds = new Set(members.map((m) => m.id));
+  const groups = (Array.isArray(state.groups) ? state.groups : [])
+    .map((g) => ({
+      ...g,
+      id: String(g.id || ""),
+      name: String(g.name || "").trim(),
+      memberIds: [...new Set((Array.isArray(g.memberIds) ? g.memberIds : []).filter((id) => validIds.has(id)))].slice(0, 10),
+    }))
+    .filter((g) => g.id && g.name);
+  return { ...state, version: 1, members, groups };
 }
 
 export function defaultConfig(): AppConfig {
@@ -51,13 +65,14 @@ export async function getRoster(): Promise<RosterState> {
   const redis = getRedis();
   if (redis) {
     const value = await redis.get<RosterState>(ROSTER_KEY);
-    return value && Array.isArray(value.members) ? value : emptyRoster();
+    return value && Array.isArray(value.members) ? normalizeRoster(value) : emptyRoster();
   }
-  return readLocal<RosterState>(LOCAL_ROSTER) || emptyRoster();
+  const local = readLocal<RosterState>(LOCAL_ROSTER);
+  return local ? normalizeRoster(local) : emptyRoster();
 }
 
 export async function saveRoster(state: RosterState): Promise<RosterState> {
-  const next: RosterState = { ...state, version: 1, updatedAt: new Date().toISOString() };
+  const next = normalizeRoster({ ...state, updatedAt: new Date().toISOString() });
   const redis = getRedis();
   if (redis) {
     await redis.set(ROSTER_KEY, next);

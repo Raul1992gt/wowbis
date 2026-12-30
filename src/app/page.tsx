@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCouncil } from "@/components/CouncilProvider";
 import { getSpecLabel, QUALITY_COLORS, STAT_NAMES } from "@/lib/game-data";
-import { SLOT_LABELS, type ItemIndexEntry, type Member } from "@/lib/types";
+import { SLOT_LABELS, type ItemIndexEntry, type Member, type RaidGroup } from "@/lib/types";
 import type { Candidate, LootEvaluation } from "@/lib/loot";
 
 const STATUS_META: Record<Candidate["status"], { label: string; cls: string }> = {
@@ -21,15 +21,23 @@ export default function HomePage() {
   const [item, setItem] = useState<ItemIndexEntry | null>(null);
   const [result, setResult] = useState<LootEvaluation | null>(null);
   const [roster, setRoster] = useState<Member[]>([]);
+  const [groups, setGroups] = useState<RaidGroup[]>([]);
   const { council } = useCouncil();
   const [loading, setLoading] = useState(false);
   const [showUnusable, setShowUnusable] = useState(false);
   const [roleFilter, setRoleFilter] = useState("all");
+  const [groupScope, setGroupScope] = useState("all");
   const [error, setError] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch("/api/roster").then((r) => r.json()).then((d) => setRoster(d.members || [])).catch(() => {});
+    fetch("/api/roster")
+      .then((r) => r.json())
+      .then((d) => {
+        setRoster(d.members || []);
+        setGroups(d.groups || []);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -99,19 +107,24 @@ export default function HomePage() {
     if (res.ok) {
       const updated = await res.json();
       setRoster(updated.members);
+      setGroups(updated.groups || []);
       const loot = await fetch(`/api/loot?itemId=${itemId}`).then((r) => r.json());
       setResult(loot);
     }
   }
 
+  const scopedGroup = groups.find((g) => g.id === groupScope);
+  const scopeIds = scopedGroup ? new Set(scopedGroup.memberIds) : null;
+
   const candidates = (result?.candidates || []).filter((c) => {
     if (!showUnusable && c.status === "unusable") return false;
     if (roleFilter !== "all" && c.role !== roleFilter) return false;
+    if (scopeIds && !scopeIds.has(c.memberId)) return false;
     return true;
   });
 
-  const bisCount = result?.candidates.filter((c) => c.status === "bis" && !c.received).length || 0;
-  const upgradeCount = result?.candidates.filter((c) => c.status === "upgrade" && !c.received).length || 0;
+  const bisCount = candidates.filter((c) => c.status === "bis" && !c.received).length;
+  const upgradeCount = candidates.filter((c) => c.status === "upgrade" && !c.received).length;
 
   return (
     <div className="space-y-6">
@@ -217,6 +230,17 @@ export default function HomePage() {
                 />
                 Mostrar no usables
               </label>
+              <select
+                className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs"
+                value={groupScope}
+                onChange={(e) => setGroupScope(e.target.value)}
+                title="Ámbito de personajes a evaluar"
+              >
+                <option value="all">Todo el roster (20/40)</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name} ({g.memberIds.length}/10)</option>
+                ))}
+              </select>
               <select
                 className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs"
                 value={roleFilter}

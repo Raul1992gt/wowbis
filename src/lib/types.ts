@@ -89,10 +89,20 @@ export interface Member {
   notes?: string;
 }
 
+export interface RaidGroup {
+  id: string;
+  name: string; // "Raid-Sisca"
+  leader?: string; // etiqueta del RL, sin implicaciones de permisos
+  memberIds: string[]; // referencias a Member.id, máx. 10
+  notes?: string;
+  createdAt?: string;
+}
+
 export interface RosterState {
   version: number;
   updatedAt: string;
   members: Member[];
+  groups?: RaidGroup[];
 }
 
 export interface WeightsConfig {

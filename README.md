@@ -44,7 +44,13 @@ Abre http://localhost:3000. Sin credenciales de Blizzard/Redis la app funciona B
 2. **Roster** → añadir miembro: nombre, `Nombre-Apellido`, clase/spec y pegar el JSON de `/wse export` (BiS). Opcionalmente otro JSON como equipo actual manual.
 3. **Refrescar Armory** por miembro para traer el equipo actual desde Blizzard.
 4. **Buscador de loot** → escribe el nombre o ID del drop → tabla ordenada: BiS → Mejora → Igual → Baja → Ya lo lleva → No usable.
-5. **Pesos** → ajustar los pesos de stats por spec si queréis afinar la heurística.
+5. **Grupos 10** → el council crea equipos de raid de 10 (`Raid-Sisca`, `Raid-Manolo`…) y añade personajes del roster principal (máx. 10, un personaje solo puede estar en un grupo; se puede mover con confirmación). El buscador permite filtrar por grupo o evaluar todo el roster (20/40). «Recibidos» es global por personaje.
+6. **Pesos** → ajustar los pesos de stats por spec si queréis afinar la heurística.
+
+### Importar JSON en Roster
+- Un **`/wse export` de WowSims** rellena el formulario de *Añadir miembro* (BiS + clase detectada) para completar nombre, personaje y spec antes de guardar.
+- Un **JSON exportado desde WoWBis** (`{ members, groups }`) fusiona con el roster/grupos actuales sin borrar lo existente.
+- Al pulsar los objetos del equipo sale un tooltip estilo Wowhead con stats y enlace a `wowhead.com/forever/item=<id>`.
 
 ## Deploy en Vercel
 1. Subir el repo a GitHub e importarlo en Vercel (sin cambiar el comando de build: `npm run build`).

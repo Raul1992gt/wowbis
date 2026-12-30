@@ -37,6 +37,7 @@ export function NavBar() {
   const links = [
     { href: "/", label: "Buscador de loot" },
     { href: "/roster", label: "Roster" },
+    { href: "/groups", label: "Grupos 10" },
     { href: "/weights", label: "Pesos" },
   ];
 

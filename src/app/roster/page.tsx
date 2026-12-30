@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState } from "react";
 import { useCouncil } from "@/components/CouncilProvider";
-import ItemTooltip, { ItemIcon, type TooltipState } from "@/components/ItemTooltip";
-import { CLASSES, getSpecLabel, QUALITY_COLORS, STAT_NAMES } from "@/lib/game-data";
-import type { ItemIndexEntry } from "@/lib/types";
+import { MemberEquipment, useItemMap } from "@/components/MemberEquipment";
+import { CLASSES, getSpecLabel, STAT_NAMES } from "@/lib/game-data";
 import { parseWowSimsExport } from "@/lib/wowsims";
-import { SLOTS, SLOT_LABELS, type ClassKey, type Member, type RosterState, type Slot } from "@/lib/types";
+import { SLOT_LABELS, type ClassKey, type Member, type RaidGroup, type RosterState, type Slot } from "@/lib/types";
 
 interface FormState {
   id: string;
@@ -34,7 +33,6 @@ function emptyForm(): FormState {
 
 export default function RosterPage() {
   const [roster, setRoster] = useState<RosterState | null>(null);
-  const [itemMap, setItemMap] = useState<Record<number, ItemIndexEntry>>({});
   const { council } = useCouncil();
   const [form, setForm] = useState<FormState>(emptyForm());
   const [editing, setEditing] = useState(false);
@@ -42,29 +40,15 @@ export default function RosterPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
   const reload = async () => {
     const d = (await fetch("/api/roster").then((r) => r.json())) as RosterState;
     setRoster(d);
-    const ids = new Set<number>();
-    for (const m of d.members || []) {
-      for (const eq of Object.values(m.bis || {})) if (eq?.id) ids.add(eq.id);
-      for (const eq of Object.values(m.current || {})) if (eq?.id) ids.add(eq.id);
-      for (const r of m.received || []) if (Number(r) > 0) ids.add(Number(r));
-    }
-    if (ids.size > 0) {
-      const lookup = await fetch(`/api/items/lookup?ids=${[...ids].join(",")}`).then((r) => r.json());
-      setItemMap(Object.fromEntries((lookup.items || []).map((i: ItemIndexEntry) => [i.id, i])));
-    }
   };
 
-  const getItemById = (id: number) => itemMap[id];
-
-  function openTooltip(e: MouseEvent<HTMLElement>, item: ItemIndexEntry, label?: string) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    setTooltip({ item, x: rect.left, y: rect.bottom, label });
-  }
+  const members = roster?.members || [];
+  const groups = roster?.groups || [];
+  const itemMap = useItemMap(members);
 
   useEffect(() => {
     reload().catch(() => {});
@@ -284,10 +268,20 @@ export default function RosterPage() {
         throw new Error("No se encontraron miembros válidos (faltan name, charName, classKey o specKey).");
       }
 
+      const mergedGroups = [...(roster?.groups || [])];
+      for (const g of (data as { groups?: RaidGroup[] })?.groups || []) {
+        if (!g?.id || !g?.name) continue;
+        const idx = mergedGroups.findIndex((x) => x.id === g.id || x.name === g.name);
+        if (idx >= 0) mergedGroups[idx] = { ...mergedGroups[idx], ...g };
+        else mergedGroups.push(g);
+      }
+
       const res = await fetch("/api/roster", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roster: { version: 1, updatedAt: new Date().toISOString(), members: merged } }),
+        body: JSON.stringify({
+          roster: { version: 1, updatedAt: new Date().toISOString(), members: merged, groups: mergedGroups },
+        }),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Error al importar");
       await reload();
@@ -299,8 +293,6 @@ export default function RosterPage() {
       setBusy("");
     }
   }
-
-  const members = roster?.members || [];
 
   return (
     <div className="space-y-6">
@@ -421,6 +413,11 @@ export default function RosterPage() {
                     <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-amber-300">
                       {getSpecLabel(m.classKey, m.specKey)}
                     </span>
+                    {groups.find((g) => g.memberIds.includes(m.id)) && (
+                      <span className="rounded bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-300">
+                        {groups.find((g) => g.memberIds.includes(m.id))!.name}
+                      </span>
+                    )}
                   </div>
                   <p className="mt-1 text-xs text-slate-400">
                     BiS: {bisSlots}/17 slots · Actual: {currentSlots}/17 ({m.currentSource === "armory" ? "Armory" : m.currentSource === "manual" ? "Manual" : "sin datos"})
@@ -443,83 +440,7 @@ export default function RosterPage() {
               </div>
               {open && (
                 <div className="border-t border-slate-800 p-4">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="text-slate-500">
-                        <tr>
-                          <th className="pb-2 pr-3">Slot</th>
-                          <th className="pb-2 pr-3">Equipado ahora</th>
-                          <th className="pb-2">BiS (WowSims)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800/60">
-                        {SLOTS.map((slot: Slot) => {
-                          const cur = m.current[slot] ? getItemById(m.current[slot]!.id) : undefined;
-                          const bis = m.bis[slot] ? getItemById(m.bis[slot]!.id) : undefined;
-                          const missing = bis && cur?.id !== bis.id;
-                          return (
-                            <tr key={slot}>
-                              <td className="py-1.5 pr-3 text-slate-500">{SLOT_LABELS[slot]}</td>
-                              <td className="py-1.5 pr-3">
-                                {cur ? (
-                                  <button
-                                    type="button"
-                                    className="inline-flex items-center gap-1.5 text-left hover:underline"
-                                    style={{ color: QUALITY_COLORS[cur.quality] }}
-                                    onClick={(e) => openTooltip(e, cur, `Equipado ahora · ${m.charName}`)}
-                                  >
-                                    <ItemIcon icon={cur.icon} color={QUALITY_COLORS[cur.quality]} size={16} />
-                                    <span>{cur.name}</span>
-                                    <span className="opacity-70">(ilvl {cur.ilvl})</span>
-                                  </button>
-                                ) : (
-                                  <span className="text-slate-600">—</span>
-                                )}
-                              </td>
-                              <td className="py-1.5">
-                                {bis ? (
-                                  <button
-                                    type="button"
-                                    className="inline-flex items-center gap-1.5 text-left hover:underline"
-                                    style={{ color: QUALITY_COLORS[bis.quality] }}
-                                    onClick={(e) => openTooltip(e, bis, `BiS · ${m.charName}`)}
-                                  >
-                                    <ItemIcon icon={bis.icon} color={QUALITY_COLORS[bis.quality]} size={16} />
-                                    <span>{bis.name}</span>
-                                    <span className="opacity-70">(ilvl {bis.ilvl})</span>
-                                  </button>
-                                ) : (
-                                  <span className="text-slate-600">—</span>
-                                )}
-                                {missing && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">Falta</span>}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  {m.received.length > 0 && (
-                    <p className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
-                      <span>Recibidos:</span>
-                      {m.received.map((id) => {
-                        const it = getItemById(Number(id));
-                        return it ? (
-                          <button
-                            key={id}
-                            type="button"
-                            className="hover:underline"
-                            style={{ color: QUALITY_COLORS[it.quality] }}
-                            onClick={(e) => openTooltip(e, it, `Recibido · ${m.charName}`)}
-                          >
-                            {it.name} (#{it.id})
-                          </button>
-                        ) : (
-                          <span key={id}>#{id}</span>
-                        );
-                      })}
-                    </p>
-                  )}
+                  <MemberEquipment member={m} itemMap={itemMap} />
                 </div>
               )}
             </div>
@@ -527,7 +448,6 @@ export default function RosterPage() {
         })}
       </div>
       <p className="text-xs text-slate-600">Stats del índice: {Object.keys(STAT_NAMES).length} stat IDs de WowSims Forever.</p>
-      <ItemTooltip tooltip={tooltip} onClose={() => setTooltip(null)} />
     </div>
   );
 }
