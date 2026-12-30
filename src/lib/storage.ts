@@ -11,8 +11,10 @@ const LOCAL_ROSTER = path.join(process.cwd(), "data", "roster.local.json");
 const LOCAL_CONFIG = path.join(process.cwd(), "data", "config.local.json");
 
 function getRedis(): Redis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  // Vercel KV / Upstash Marketplace inyecta KV_REST_API_*;
+  // Upstash directo usa UPSTASH_REDIS_REST_*.
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   if (!url || !token) return null;
   return new Redis({ url, token });
 }

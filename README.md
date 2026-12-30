@@ -29,7 +29,8 @@ Abre http://localhost:3000. Sin credenciales de Blizzard/Redis la app funciona B
 | --- | --- |
 | `EDIT_PASSWORD` | Contraseña para entrar como council (4 personas) |
 | `SESSION_SECRET` | Secreto para firmar la cookie de sesión (cadena larga aleatoria) |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Persistencia en Vercel (Marketplace de Upstash las inyecta) |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Persistencia con **Vercel KV / Upstash Marketplace** (las inyecta automáticamente) |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Alternativa si conectas Upstash directamente (o para desarrollo local) |
 | `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET` | OAuth client-credentials para consultar la Armory Forever EU |
 
 ### Credenciales de Blizzard (Armory)
@@ -47,7 +48,7 @@ Abre http://localhost:3000. Sin credenciales de Blizzard/Redis la app funciona B
 
 ## Deploy en Vercel
 1. Subir el repo a GitHub e importarlo en Vercel (sin cambiar el comando de build: `npm run build`).
-2. En Vercel → **Storage / Marketplace → Upstash Redis** → *Create & Connect* (inyecta `UPSTASH_REDIS_REST_*`).
+2. En Vercel → **Storage / Marketplace → Upstash Redis (Vercel KV)** → *Create & Connect* (inyecta `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `KV_REST_API_READ_ONLY_TOKEN`, etc.; la app usa la URL y el token de lectura/escritura `KV_REST_API_TOKEN`).
 3. Añadir en Settings → Environment Variables: `EDIT_PASSWORD`, `SESSION_SECRET`, `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`.
 4. Deploy. El plan free de Vercel + Upstash cubre de sobra este uso.
 
