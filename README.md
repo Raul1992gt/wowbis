@@ -52,6 +52,19 @@ Abre http://localhost:3000. Sin credenciales de Blizzard/Redis la app funciona B
 3. Añadir en Settings → Environment Variables: `EDIT_PASSWORD`, `SESSION_SECRET`, `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`.
 4. Deploy. El plan free de Vercel + Upstash cubre de sobra este uso.
 
+## Inspeccionar la BD gratis (sin DBeaver)
+El plan free de Vercel KV / Upstash solo ofrece **REST (HTTPS)**; DBeaver y `redis-cli` usan TCP, que requiere plan de pago. Para ver o editar las dos claves (`wowbis:roster`, `wowbis:config`) sin pagar:
+
+- **Consola web**: Vercel → Storage → tu Redis → *Open in Upstash Console* → pestaña **Data Browser**.
+- **Desde este PC**: copia `KV_REST_API_URL` y `KV_REST_API_TOKEN` (de Vercel → Settings → Environment Variables, o del Upstash Console → REST API) a `.env.local` y usa:
+  ```bash
+  npm run kv -- keys
+  npm run kv -- get wowbis:roster
+  npm run kv -- get wowbis:roster roster-backup.json
+  npm run kv -- set wowbis:roster roster-backup.json
+  ```
+- O también `curl "$KV_REST_API_URL/get/wowbis:roster" -H "Authorization: Bearer $KV_REST_API_TOKEN"`.
+
 ## Notas
 - `data/items.index.json` está incluido en el repo para que el build no necesite descargar nada; `data/db.json` (fuente completa de WowSims) está en `.gitignore`. Para regenerar el índice tras un parche: descargar `assets/database/db.json` del repo `wowsims/forever` a `data/db.json` y ejecutar `npm run build:index`.
 - La puntuación de mejora es una heurística configurable, no una simulación DPS. El BiS marcado por WowSims tiene prioridad máxima.
