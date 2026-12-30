@@ -66,10 +66,46 @@ export default function RosterPage() {
     setError("");
     setBusy("Guardando...");
     try {
-      const id = form.id || `${form.charName.toLowerCase().replace(/\s+/g, "-")}-${Date.now().toString(36)}`;
       const bis = form.bisJson.trim() ? parseWowSimsExport(form.bisJson).slots : undefined;
       const current = form.currentJson.trim() ? parseWowSimsExport(form.currentJson).slots : undefined;
-      const existing = roster?.members.find((m) => m.id === id);
+      const lostSlots = (prev?: Member["bis"]) =>
+        bis ? Object.keys(prev || {}).filter((s) => !(s in bis)).map((s) => SLOT_LABELS[s as Slot]) : [];
+
+      let id = form.id;
+      let existing = roster?.members.find((m) => m.id === id);
+
+      if (!id) {
+        const normalized = form.charName.trim().toLowerCase();
+        const duplicate = roster?.members.find((m) => m.charName.trim().toLowerCase() === normalized);
+        if (duplicate) {
+          const lost = lostSlots(duplicate.bis);
+          const ok = window.confirm(
+            `«${duplicate.charName}» ya está en el roster (${duplicate.name} · ${getSpecLabel(duplicate.classKey, duplicate.specKey)}). ` +
+              `¿Actualizar su entrada en lugar de añadir un duplicado?\n` +
+              (lost.length
+                ? `Atención: el JSON nuevo no incluye ${lost.length} slot(s) con BiS (${lost.join(", ")}) y quedarán vacíos.\n`
+                : "") +
+              `Se aplicarán los datos del formulario y el BiS; se conservarán el equipo actual y los objetos marcados como recibidos.`
+          );
+          if (!ok) return;
+          id = duplicate.id;
+          existing = duplicate;
+        } else {
+          id = `${form.charName.toLowerCase().replace(/\s+/g, "-")}-${Date.now().toString(36)}`;
+        }
+      } else if (bis && existing) {
+        const lost = lostSlots(existing.bis);
+        if (
+          lost.length > 0 &&
+          !window.confirm(
+            `El JSON nuevo no incluye ${lost.length} slot(s) con BiS actual (${lost.join(", ")}). ` +
+              `Esos slots quedarán vacíos. ¿Continuar?`
+          )
+        ) {
+          return;
+        }
+      }
+
       const member: Member = {
         id,
         name: form.name.trim(),
