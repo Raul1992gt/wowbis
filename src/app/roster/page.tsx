@@ -72,6 +72,7 @@ export default function RosterPage() {
 
   async function saveMember() {
     setError("");
+    setNotice("");
     setBusy("Guardando...");
     try {
       const bis = form.bisJson.trim() ? parseWowSimsExport(form.bisJson).slots : undefined;
@@ -203,7 +204,6 @@ export default function RosterPage() {
   async function importJson(file: File) {
     setError("");
     setNotice("");
-    setBusy(`Importando ${file.name}...`);
     try {
       const text = await file.text();
       let parsed: unknown;
@@ -212,12 +212,43 @@ export default function RosterPage() {
       } catch {
         throw new Error("El fichero no es un JSON válido.");
       }
+      const data = parsed as { members?: Partial<Member>[] } | Partial<Member>[] | null;
+      const isRoster = Array.isArray(data) || Array.isArray(data?.members);
+
+      // Un /wse export de WowSims: cargar el formulario para revisar todos los campos
+      if (!isRoster) {
+        let sims;
+        try {
+          sims = parseWowSimsExport(text);
+        } catch {
+          throw new Error("Formato no reconocido: selecciona el JSON exportado desde WoWBis o un /wse export de WowSims.");
+        }
+        const player = (parsed as { player?: { name?: string } })?.player;
+        const hint = player?.name || "";
+        const classKey = sims.classKey || form.classKey;
+        setForm({
+          ...emptyForm(),
+          name: hint,
+          charName: hint,
+          classKey,
+          specKey: CLASSES[classKey].specs[0].key,
+          bisJson: text,
+        });
+        setEditing(false);
+        setNotice("BiS cargado en el formulario: completa o revisa nombre, personaje, clase y spec, y pulsa «Añadir al roster».");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      // Un roster exportado desde WoWBis: fusionar con el actual
+      setBusy(`Importando ${file.name}...`);
+      const candidates = Array.isArray(data) ? data : data.members!;
       const merged = [...(roster?.members || [])];
       let added = 0;
       let updated = 0;
 
-      const addOrMerge = (cand: Partial<Member>) => {
-        if (!cand.charName || !cand.name || !cand.classKey || !cand.specKey) return;
+      for (const cand of candidates) {
+        if (!cand.charName || !cand.name || !cand.classKey || !cand.specKey) continue;
         const norm = cand.charName.trim().toLowerCase();
         const idx = merged.findIndex((m) => m.id === cand.id || m.charName.trim().toLowerCase() === norm);
         if (idx >= 0) {
@@ -247,42 +278,8 @@ export default function RosterPage() {
           });
           added++;
         }
-      };
-
-      const data = parsed as { members?: Partial<Member>[] } | Partial<Member>[] | null;
-      let candidates: Partial<Member>[] = [];
-      if (Array.isArray(data)) {
-        candidates = data;
-      } else if (Array.isArray(data?.members)) {
-        candidates = data.members;
-      } else if (parsed && typeof parsed === "object") {
-        // Puede ser un /wse export de WowSims de un compañero
-        let sims;
-        try {
-          sims = parseWowSimsExport(text);
-        } catch {
-          throw new Error("Formato no reconocido: selecciona el JSON exportado desde WoWBis o un /wse export de WowSims.");
-        }
-        const charName = window.prompt("Nombre del personaje en la Armory (Nombre-Apellido):")?.trim();
-        if (!charName) throw new Error("Importación cancelada: falta el nombre del personaje");
-        const name = window.prompt("Nombre visible en el roster:", charName)?.trim() || charName;
-        const classKey = sims.classKey || "warlock";
-        candidates = [{
-          name,
-          charName,
-          classKey,
-          specKey: CLASSES[classKey].specs[0].key,
-          bis: sims.slots,
-          current: {},
-          currentSource: "none",
-          received: [],
-        }];
-      } else {
-        throw new Error("Formato no reconocido");
       }
 
-      const skipped = candidates.filter((c) => !c.charName || !c.name || !c.classKey || !c.specKey).length;
-      for (const cand of candidates) addOrMerge(cand);
       if (added + updated === 0) {
         throw new Error("No se encontraron miembros válidos (faltan name, charName, classKey o specKey).");
       }
@@ -294,12 +291,8 @@ export default function RosterPage() {
       });
       if (!res.ok) throw new Error((await res.json()).error || "Error al importar");
       await reload();
-      setNotice(
-        `Importación completada: ${added} nuevos, ${updated} actualizados${skipped ? `, ${skipped} ignorados` : ""}.` +
-          (added + updated > 0 && candidates.length === 1 && !Array.isArray(data) && !data?.members
-            ? " Revisa la spec del miembro importado si no era la primera de su clase."
-            : "")
-      );
+      const skipped = candidates.length - added - updated;
+      setNotice(`Importación completada: ${added} nuevos, ${updated} actualizados${skipped ? `, ${skipped} ignorados` : ""}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error al importar");
     } finally {
@@ -321,7 +314,10 @@ export default function RosterPage() {
         {council && (
           <div className="flex gap-2">
             <button className="btn btn-secondary text-xs" onClick={exportJson}>Exportar JSON</button>
-            <label className="btn btn-secondary cursor-pointer text-xs">
+            <label
+              className="btn btn-secondary cursor-pointer text-xs"
+              title="Un /wse export de WowSims rellena el formulario; un roster exportado fusiona miembros"
+            >
               Importar JSON
               <input type="file" accept="application/json" className="sr-only" onChange={(e) => {
                 const file = e.target.files?.[0];
