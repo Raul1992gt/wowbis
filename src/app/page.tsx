@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCouncil } from "@/components/CouncilProvider";
+import { useLanguage } from "@/components/LanguageProvider";
 import { getSpecLabel, QUALITY_COLORS, STAT_NAMES } from "@/lib/game-data";
 import { SLOT_LABELS, type ItemIndexEntry, type Member, type RaidGroup } from "@/lib/types";
 import type { Candidate, LootEvaluation } from "@/lib/loot";
@@ -23,6 +24,7 @@ export default function HomePage() {
   const [roster, setRoster] = useState<Member[]>([]);
   const [groups, setGroups] = useState<RaidGroup[]>([]);
   const { council } = useCouncil();
+  const { t } = useLanguage();
   const [loading, setLoading] = useState(false);
   const [showUnusable, setShowUnusable] = useState(false);
   const [roleFilter, setRoleFilter] = useState("all");
@@ -66,7 +68,7 @@ export default function HomePage() {
   }, []);
 
   const pickItem = useCallback(async (selected: ItemIndexEntry) => {
-    setQuery(selected.name);
+    setQuery(t(selected));
     setSuggestions([]);
     setItem(selected);
     setLoading(true);
@@ -81,7 +83,7 @@ export default function HomePage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const searchNow = useCallback(async () => {
     const q = query.trim();
@@ -157,7 +159,7 @@ export default function HomePage() {
                   onClick={() => pickItem(s)}
                   className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-slate-800"
                 >
-                  <span style={{ color: QUALITY_COLORS[s.quality] || "#fff" }}>{s.name}</span>
+                  <span style={{ color: QUALITY_COLORS[s.quality] || "#fff" }}>{t(s)}</span>
                   <span className="shrink-0 text-xs text-slate-500">
                     {s.slots.map((sl) => SLOT_LABELS[sl]).join("/")} · ilvl {s.ilvl} · #{s.id}
                   </span>
@@ -179,7 +181,7 @@ export default function HomePage() {
                 </div>
                 <div>
                   <h2 className="text-lg font-bold" style={{ color: QUALITY_COLORS[item.quality] || "#fff" }}>
-                    {item.name}
+                    {t(item)}
                   </h2>
                   <p className="text-xs text-slate-400">
                     #{item.id} · {item.slots.map((s) => SLOT_LABELS[s]).join(" / ")} · ilvl {item.ilvl} · req. lvl {item.reqLvl}
@@ -292,7 +294,7 @@ export default function HomePage() {
                         <td className="py-2.5 pr-3 text-xs text-slate-300">
                           {c.currentItem ? (
                             <span style={{ color: QUALITY_COLORS[c.currentItem.quality] }}>
-                              {c.currentItem.name} <span className="text-slate-500">(ilvl {c.currentItem.ilvl})</span>
+                              {t(c.currentItem)} <span className="text-slate-500">(ilvl {c.currentItem.ilvl})</span>
                             </span>
                           ) : (
                             <span className="text-slate-500">Hueco ({SLOT_LABELS[c.currentSlot]})</span>

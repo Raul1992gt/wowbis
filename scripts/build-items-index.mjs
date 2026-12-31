@@ -7,16 +7,66 @@ const root = process.cwd();
 const src = path.join(root, "data", "db.json");
 const out = path.join(root, "data", "items.index.json");
 
-if (!fs.existsSync(src)) {
-  if (fs.existsSync(out)) {
-    console.log("No hay data/db.json; se usa data/items.index.json ya generado.");
-    process.exit(0);
-  }
-  console.error("No existe data/db.json ni data/items.index.json. Descarga data/db.json de wowsims/forever/assets/database/db.json");
-  process.exit(1);
+const DB_URL =
+  process.env.WOWSIMS_DB_URL ||
+  "https://raw.githubusercontent.com/wowsims/forever/master/assets/database/db.json";
+
+// Conserva iconUrl y nameEs del índice anterior al reconstruir.
+const prevIconUrls = new Map();
+const prevNameEs = new Map();
+let hasPrevIndex = false;
+if (fs.existsSync(out)) {
+  try {
+    const prev = JSON.parse(fs.readFileSync(out, "utf8"));
+    if (Array.isArray(prev.items)) hasPrevIndex = true;
+    for (const it of prev.items || []) {
+      if (it.iconUrl) prevIconUrls.set(it.id, it.iconUrl);
+      if (it.nameEs) prevNameEs.set(it.id, it.nameEs);
+    }
+  } catch {}
 }
 
-const db = JSON.parse(fs.readFileSync(src, "utf8"));
+async function downloadDb() {
+  console.log(`data/db.json no existe; descargando de ${DB_URL} ...`);
+  const res = await fetch(DB_URL, { signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const text = await res.text();
+  const parsed = JSON.parse(text);
+  if (!Array.isArray(parsed?.items)) throw new Error("el JSON no contiene items");
+  fs.mkdirSync(path.dirname(src), { recursive: true });
+  fs.writeFileSync(src, text, "utf8");
+  console.log(`data/db.json descargado (${parsed.items.length} objetos).`);
+  return parsed;
+}
+
+let db;
+if (fs.existsSync(src)) {
+  db = JSON.parse(fs.readFileSync(src, "utf8"));
+} else {
+  try {
+    db = await downloadDb();
+  } catch (err) {
+    if (hasPrevIndex) {
+      console.warn(`No se pudo descargar data/db.json (${err.message}); se usa data/items.index.json ya generado.`);
+      process.exit(0);
+    }
+    console.error(`No existe data/db.json, falló la descarga (${err.message}) y no hay data/items.index.json.`);
+    process.exit(1);
+  }
+}
+
+let esMap = {};
+const esPath = path.join(root, "data", "items.es.json");
+if (fs.existsSync(esPath)) {
+  try {
+    esMap = JSON.parse(fs.readFileSync(esPath, "utf8"));
+  } catch (e) {
+    console.warn("No se pudo parsear data/items.es.json:", e);
+  }
+}
+for (const [id, nameEs] of prevNameEs) {
+  if (!(esMap[id] || esMap[String(id)])) esMap[id] = nameEs;
+}
 
 // Enums de proto/common.proto (wowsims/forever)
 const ITEM_TYPE_TO_SLOTS = {
@@ -68,6 +118,7 @@ for (const raw of db.items || []) {
   const item = {
     id: raw.id,
     name: raw.name,
+    ...(esMap[raw.id] || esMap[String(raw.id)] ? { nameEs: esMap[raw.id] || esMap[String(raw.id)] } : {}),
     icon: raw.icon || "",
     slots,
     quality: raw.quality ?? 0,
@@ -86,6 +137,7 @@ for (const raw of db.items || []) {
     item.classAllowlist = raw.classAllowlist;
   }
   if (raw.setName) item.setName = raw.setName;
+  if (prevIconUrls.has(raw.id)) item.iconUrl = prevIconUrls.get(raw.id);
   items.push(item);
 }
 

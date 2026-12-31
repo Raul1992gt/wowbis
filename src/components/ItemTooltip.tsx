@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { QUALITY_COLORS, STAT_NAMES } from "@/lib/game-data";
 import { SLOT_LABELS, type ItemIndexEntry, type Slot } from "@/lib/types";
+import { useLanguage } from "./LanguageProvider";
 
 export interface TooltipState {
   item: ItemIndexEntry;
@@ -44,9 +45,19 @@ export function itemIconUrl(icon: string, size: "small" | "medium" = "small"): s
   return `https://wow.zamimg.com/images/wow/icons/${size}/${icon}.jpg`;
 }
 
-export function ItemIcon({ icon, color, size = 34 }: { icon: string; color: string; size?: number }) {
+export function ItemIcon({
+  icon,
+  iconUrl,
+  color,
+  size = 34,
+}: {
+  icon: string;
+  iconUrl?: string;
+  color: string;
+  size?: number;
+}) {
   const [failed, setFailed] = useState(false);
-  const url = itemIconUrl(icon, "medium");
+  const url = itemIconUrl(icon, "medium") || iconUrl || "";
   return (
     <div
       className="flex shrink-0 items-center justify-center rounded border bg-slate-900 text-sm text-slate-500"
@@ -76,6 +87,7 @@ export default function ItemTooltip({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const { lang, t } = useLanguage();
 
   useEffect(() => {
     if (!tooltip) return;
@@ -126,11 +138,14 @@ export default function ItemTooltip({
       )}
 
       <div className="flex items-start gap-2.5">
-        <ItemIcon key={item.icon} icon={item.icon} color={color} />
+        <ItemIcon key={item.icon || item.iconUrl} icon={item.icon} iconUrl={item.iconUrl} color={color} />
         <div className="min-w-0 flex-1">
           <div className="font-semibold" style={{ color }}>
-            {item.name}
+            {t(item)}
           </div>
+          {lang === "es" && item.nameEs && (
+            <div className="text-[10px] text-slate-400">{item.name}</div>
+          )}
           <div className="text-[11px] text-slate-400">Nivel de objeto {item.ilvl}</div>
         </div>
         <button
@@ -176,7 +191,7 @@ export default function ItemTooltip({
       <div className="mt-2 flex items-center justify-between border-t border-slate-700/70 pt-2 text-[11px]">
         <span className="text-slate-500">#{item.id}</span>
         <a
-          href={`https://www.wowhead.com/forever/item=${item.id}`}
+          href={`https://www.wowhead.com/forever${lang === "es" ? "/es" : ""}/item=${item.id}`}
           target="_blank"
           rel="noopener noreferrer"
           className="text-amber-400 hover:text-amber-300 hover:underline"

@@ -22,15 +22,21 @@ export function searchItems(query: string, limit = 20): ItemIndexEntry[] {
   const words = q.split(/\s+/);
   const scored: { item: ItemIndexEntry; score: number }[] = [];
   for (const item of ITEMS) {
-    const name = item.name.toLowerCase();
-    if (!words.every((w) => name.includes(w))) continue;
-    let score = 0;
-    if (name.startsWith(q)) score += 100;
-    else if (name.includes(q)) score += 50;
-    score += Math.max(0, 30 - name.length * 0.2);
-    if (item.quality === 4) score += 10;
-    if (item.reqLvl >= 60) score += 5;
-    scored.push({ item, score });
+    const names = [item.name];
+    if (item.nameEs) names.push(item.nameEs);
+    let best: number | null = null;
+    for (const raw of names) {
+      const name = raw.toLowerCase();
+      if (!words.every((w) => name.includes(w))) continue;
+      let score = 0;
+      if (name.startsWith(q)) score += 100;
+      else if (name.includes(q)) score += 50;
+      score += Math.max(0, 30 - name.length * 0.2);
+      if (item.quality === 4) score += 10;
+      if (item.reqLvl >= 60) score += 5;
+      if (best === null || score > best) best = score;
+    }
+    if (best !== null) scored.push({ item, score: best });
   }
   scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
   return scored.slice(0, limit).map((s) => s.item);

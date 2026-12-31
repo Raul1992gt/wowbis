@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "build:index": "node scripts/build-items-index.mjs",
+    "fetch-icons": "node scripts/fetch-item-icons.mjs",
     "kv": "node scripts/kv.mjs"
   },
   "dependencies": {

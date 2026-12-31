@@ -4,32 +4,56 @@ import { useEffect, useState, type MouseEvent } from "react";
 import ItemTooltip, { ItemIcon, type TooltipState } from "./ItemTooltip";
 import { QUALITY_COLORS } from "@/lib/game-data";
 import { SLOTS, SLOT_LABELS, type ItemIndexEntry, type Member, type Slot } from "@/lib/types";
+import { useLanguage } from "./LanguageProvider";
 
 /** Carga los datos del índice local para todos los objetos referenciados por los miembros. */
+const LOOKUP_CHUNK = 200;
+
 export function useItemMap(members: Member[]): Record<number, ItemIndexEntry> {
   const [itemMap, setItemMap] = useState<Record<number, ItemIndexEntry>>({});
-  const idsKey = members
-    .flatMap((m) => [
-      ...Object.values(m.bis || {}).map((e) => e?.id),
-      ...Object.values(m.current || {}).map((e) => e?.id),
-      ...(m.received || []).map(Number),
-    ])
-    .filter((id) => Number(id) > 0)
+  // Deduplicado: antes se repetían ids y el servidor cortaba a 500, dejando fuera los objetos nuevos.
+  const idsKey = [
+    ...new Set(
+      members
+        .flatMap((m) => [
+          ...Object.values(m.bis || {}).map((e) => e?.id),
+          ...Object.values(m.current || {}).map((e) => e?.id),
+          ...(m.received || []).map(Number),
+        ])
+        .filter((id) => Number(id) > 0)
+    ),
+  ]
     .sort((a, b) => a - b)
     .join(",");
 
   useEffect(() => {
-    if (!idsKey) {
+    const ids = idsKey ? idsKey.split(",").map(Number) : [];
+    if (ids.length === 0) {
       setItemMap({});
       return;
     }
     let cancelled = false;
-    fetch(`/api/items/lookup?ids=${idsKey}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (!cancelled) setItemMap(Object.fromEntries((d.items || []).map((i: ItemIndexEntry) => [i.id, i])));
-      })
-      .catch(() => {});
+    const chunks: number[][] = [];
+    for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) chunks.push(ids.slice(i, i + LOOKUP_CHUNK));
+
+    Promise.all(
+      chunks.map((chunk) =>
+        fetch("/api/items/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: chunk }),
+        })
+          .then((r) => (r.ok ? r.json() : { items: [] }))
+          .catch(() => ({ items: [] }))
+      )
+    ).then((results: Array<{ items?: ItemIndexEntry[] }>) => {
+      if (cancelled) return;
+      const map: Record<number, ItemIndexEntry> = {};
+      for (const d of results) {
+        for (const item of d.items || []) map[item.id] = item;
+      }
+      setItemMap(map);
+    });
     return () => {
       cancelled = true;
     };
@@ -46,6 +70,7 @@ export function MemberEquipment({
   itemMap: Record<number, ItemIndexEntry>;
 }) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+  const { t } = useLanguage();
   const getItemById = (id: number) => itemMap[id];
 
   function openTooltip(e: MouseEvent<HTMLElement>, item: ItemIndexEntry, label?: string) {
@@ -66,9 +91,11 @@ export function MemberEquipment({
           </thead>
           <tbody className="divide-y divide-slate-800/60">
             {SLOTS.map((slot: Slot) => {
-              const cur = member.current[slot] ? getItemById(member.current[slot]!.id) : undefined;
-              const bis = member.bis[slot] ? getItemById(member.bis[slot]!.id) : undefined;
-              const missing = bis && cur?.id !== bis.id;
+              const curId = member.current[slot]?.id;
+              const bisId = member.bis[slot]?.id;
+              const cur = curId ? getItemById(curId) : undefined;
+              const bis = bisId ? getItemById(bisId) : undefined;
+              const missing = Boolean(bisId && curId !== bisId);
               return (
                 <tr key={slot}>
                   <td className="py-1.5 pr-3 text-slate-500">{SLOT_LABELS[slot]}</td>
@@ -80,10 +107,14 @@ export function MemberEquipment({
                         style={{ color: QUALITY_COLORS[cur.quality] }}
                         onClick={(e) => openTooltip(e, cur, `Equipado ahora · ${member.charName}`)}
                       >
-                        <ItemIcon icon={cur.icon} color={QUALITY_COLORS[cur.quality]} size={16} />
-                        <span>{cur.name}</span>
+                        <ItemIcon icon={cur.icon} iconUrl={cur.iconUrl} color={QUALITY_COLORS[cur.quality]} size={16} />
+                        <span>{t(cur)}</span>
                         <span className="opacity-70">(ilvl {cur.ilvl})</span>
                       </button>
+                    ) : curId ? (
+                      <span className="text-slate-500" title="Objeto no encontrado en el índice local">
+                        Objeto #{curId}
+                      </span>
                     ) : (
                       <span className="text-slate-600">—</span>
                     )}
@@ -96,10 +127,14 @@ export function MemberEquipment({
                         style={{ color: QUALITY_COLORS[bis.quality] }}
                         onClick={(e) => openTooltip(e, bis, `BiS · ${member.charName}`)}
                       >
-                        <ItemIcon icon={bis.icon} color={QUALITY_COLORS[bis.quality]} size={16} />
-                        <span>{bis.name}</span>
+                        <ItemIcon icon={bis.icon} iconUrl={bis.iconUrl} color={QUALITY_COLORS[bis.quality]} size={16} />
+                        <span>{t(bis)}</span>
                         <span className="opacity-70">(ilvl {bis.ilvl})</span>
                       </button>
+                    ) : bisId ? (
+                      <span className="text-slate-500" title="Objeto no encontrado en el índice local">
+                        Objeto #{bisId}
+                      </span>
                     ) : (
                       <span className="text-slate-600">—</span>
                     )}
@@ -126,7 +161,7 @@ export function MemberEquipment({
                 style={{ color: QUALITY_COLORS[it.quality] }}
                 onClick={(e) => openTooltip(e, it, `Recibido · ${member.charName}`)}
               >
-                {it.name} (#{it.id})
+                {t(it)} (#{it.id})
               </button>
             ) : (
               <span key={id}>#{id}</span>

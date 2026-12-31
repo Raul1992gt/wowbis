@@ -4,10 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useCouncil } from "./CouncilProvider";
+import { useLanguage } from "./LanguageProvider";
 
 export function NavBar() {
   const pathname = usePathname();
   const { council, setCouncil } = useCouncil();
+  const { lang, setLang } = useLanguage();
   const [showLogin, setShowLogin] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -62,7 +64,27 @@ export function NavBar() {
             ))}
           </nav>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center rounded-lg border border-slate-700 bg-slate-800 p-0.5 text-xs">
+            <button
+              onClick={() => setLang("en")}
+              className={`flex items-center gap-1 rounded-md px-2 py-1 transition ${
+                lang === "en" ? "bg-slate-700 text-amber-300 font-medium" : "text-slate-400 hover:text-slate-200"
+              }`}
+              title="English"
+            >
+              <span>🇬🇧</span> EN
+            </button>
+            <button
+              onClick={() => setLang("es")}
+              className={`flex items-center gap-1 rounded-md px-2 py-1 transition ${
+                lang === "es" ? "bg-slate-700 text-amber-300 font-medium" : "text-slate-400 hover:text-slate-200"
+              }`}
+              title="Español"
+            >
+              <span>🇪🇸</span> ES
+            </button>
+          </div>
           {council ? (
             <span className="flex items-center gap-2 text-xs text-emerald-400">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />

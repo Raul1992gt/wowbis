@@ -116,7 +116,10 @@ export interface AppConfig {
 export interface ItemIndexEntry {
   id: number;
   name: string;
+  nameEs?: string;
   icon: string;
+  /** URL de icono alternativa (Blizzard) para objetos sin `icon` en db.json. */
+  iconUrl?: string;
   slots: Slot[];
   quality: number;
   ilvl: number;
