@@ -53,6 +53,8 @@ async function getToken(): Promise<string> {
 export interface ArmoryEquipmentResult {
   slots: SlotMap;
   equipmentSummaryUrl: string;
+  /** Nombres en español de los objetos equipados (id -> nombre), tal como los da Armory. */
+  namesEs: Record<number, string>;
 }
 
 export async function fetchArmoryEquipment(charName: string, region: "eu" = "eu"): Promise<ArmoryEquipmentResult> {
@@ -72,19 +74,22 @@ export async function fetchArmoryEquipment(charName: string, region: "eu" = "eu"
   const json = (await res.json()) as {
     equipped_items?: Array<{
       item?: { id?: number };
+      name?: string;
       slot?: { type?: string; name?: string };
       enchantments?: Array<{ enchantment_id?: number }>;
     }>;
   };
   const slots: SlotMap = {};
+  const namesEs: Record<number, string> = {};
   for (const eq of json.equipped_items || []) {
     const id = eq.item?.id;
     const slotKey = eq.slot?.type;
     if (!id || !slotKey) continue;
+    if (eq.name) namesEs[id] = eq.name;
     const slot = SLOT_MAP[slotKey];
     if (!slot) continue;
     const enchant = eq.enchantments?.[0]?.enchantment_id;
     slots[slot] = { id, ...(enchant ? { enchant } : {}) };
   }
-  return { slots, equipmentSummaryUrl: url };
+  return { slots, equipmentSummaryUrl: url, namesEs };
 }

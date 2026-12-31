@@ -12,7 +12,20 @@ export function getItemById(id: number): ItemIndexEntry | undefined {
   return BY_ID.get(id);
 }
 
-export function searchItems(query: string, limit = 20): ItemIndexEntry[] {
+/** Aplica las traducciones dinámicas (p. ej. capturadas de Armory) a una entrada del índice. */
+export function withTranslations(
+  item: ItemIndexEntry,
+  translations: Record<number, string>
+): ItemIndexEntry {
+  const nameEs = translations[item.id] || item.nameEs;
+  return nameEs === item.nameEs ? item : { ...item, nameEs };
+}
+
+export function searchItems(
+  query: string,
+  limit = 20,
+  translations: Record<number, string> = {}
+): ItemIndexEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   if (/^\d+$/.test(q)) {
@@ -23,7 +36,8 @@ export function searchItems(query: string, limit = 20): ItemIndexEntry[] {
   const scored: { item: ItemIndexEntry; score: number }[] = [];
   for (const item of ITEMS) {
     const names = [item.name];
-    if (item.nameEs) names.push(item.nameEs);
+    const nameEs = translations[item.id] || item.nameEs;
+    if (nameEs) names.push(nameEs);
     let best: number | null = null;
     for (const raw of names) {
       const name = raw.toLowerCase();

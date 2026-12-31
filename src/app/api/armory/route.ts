@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchArmoryEquipment } from "@/lib/armory";
 import { isCouncil } from "@/lib/auth";
-import { getRoster, saveRoster } from "@/lib/storage";
+import { getRoster, saveItemNameTranslations, saveRoster } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,9 @@ export async function POST(request: Request) {
     if (!charName) return NextResponse.json({ error: "Falta charName" }, { status: 400 });
     const result = await fetchArmoryEquipment(charName, body.region || "eu");
 
+    // Armory responde en es_ES: aprovechamos los nombres para traducir el equipo.
+    await saveItemNameTranslations(result.namesEs);
+
     if (body.memberId) {
       const roster = await getRoster();
       const members = roster.members.map((m) =>
@@ -23,7 +26,7 @@ export async function POST(request: Request) {
       );
       await saveRoster({ ...roster, members });
     }
-    return NextResponse.json(result);
+    return NextResponse.json({ slots: result.slots, equipmentSummaryUrl: result.equipmentSummaryUrl });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Error de Armory" }, { status: 502 });
   }

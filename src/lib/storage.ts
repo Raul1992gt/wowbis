@@ -4,11 +4,14 @@ import { Redis } from "@upstash/redis";
 import type { AppConfig, RosterState, WeightsConfig } from "./types";
 import { CLASSES, defaultWeightsForSpec } from "./game-data";
 import type { ClassKey } from "./types";
+import baseItemEs from "../../data/items.es.json";
 
 const ROSTER_KEY = "wowbis:roster";
 const CONFIG_KEY = "wowbis:config";
+const ITEM_NAMES_KEY = "wowbis:item_names_es";
 const LOCAL_ROSTER = path.join(process.cwd(), "data", "roster.local.json");
 const LOCAL_CONFIG = path.join(process.cwd(), "data", "config.local.json");
+const LOCAL_ITEM_NAMES = path.join(process.cwd(), "data", "items.es.local.json");
 
 function getRedis(): Redis | null {
   // Vercel KV / Upstash Marketplace inyecta KV_REST_API_*;
@@ -102,4 +105,67 @@ export async function saveConfig(config: AppConfig): Promise<AppConfig> {
     writeLocal(LOCAL_CONFIG, config);
   }
   return config;
+}
+
+function normalizeItemNames(raw: Record<string, string> | null | undefined): Record<number, string> {
+  const out: Record<number, string> = {};
+  for (const [k, v] of Object.entries(raw || {})) {
+    const id = Number(k);
+    if (Number.isFinite(id) && id > 0 && typeof v === "string" && v.trim()) out[id] = v.trim();
+  }
+  return out;
+}
+
+/** Traducciones base versionadas en data/items.es.json. */
+function baseItemNames(): Record<number, string> {
+  return normalizeItemNames(baseItemEs as unknown as Record<string, string>);
+}
+
+/**
+ * Nombres en español de objetos: base de data/items.es.json + los capturados
+ * automáticamente desde Armory (Redis en producción, fichero local en dev).
+ */
+export async function getItemNameTranslations(): Promise<Record<number, string>> {
+  const base = baseItemNames();
+  try {
+    const redis = getRedis();
+    if (redis) {
+      const stored = await redis.get<Record<string, string>>(ITEM_NAMES_KEY);
+      return { ...base, ...normalizeItemNames(stored) };
+    }
+    const local = readLocal<Record<string, string>>(LOCAL_ITEM_NAMES);
+    return { ...base, ...normalizeItemNames(local) };
+  } catch {
+    return base;
+  }
+}
+
+/** Guarda (fusionando) nombres en español obtenidos de la API de Armory. */
+export async function saveItemNameTranslations(entries: Record<number, string>): Promise<void> {
+  const clean = normalizeItemNames(entries as unknown as Record<string, string>);
+  if (Object.keys(clean).length === 0) return;
+  try {
+    const redis = getRedis();
+    const stored = redis
+      ? await redis.get<Record<string, string>>(ITEM_NAMES_KEY)
+      : readLocal<Record<string, string>>(LOCAL_ITEM_NAMES);
+    const existing = normalizeItemNames(stored);
+    const merged: Record<string, string> = {};
+    for (const [id, name] of Object.entries(existing)) merged[String(id)] = name;
+    let changed = false;
+    for (const [id, name] of Object.entries(clean)) {
+      if (merged[String(id)] !== name) {
+        merged[String(id)] = name;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    if (redis) {
+      await redis.set(ITEM_NAMES_KEY, merged);
+    } else {
+      writeLocal(LOCAL_ITEM_NAMES, merged);
+    }
+  } catch {
+    // No bloquear la actualización de Armory si falla el guardado de traducciones.
+  }
 }

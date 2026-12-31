@@ -15,3 +15,4 @@ data/db.json
 # local dev state
 data/roster.local.json
 data/config.local.json
+data/items.es.local.json
