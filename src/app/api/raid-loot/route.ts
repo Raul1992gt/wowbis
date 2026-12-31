@@ -16,9 +16,17 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "zoneId inválido" }, { status: 400 });
   }
 
+  const groupId = searchParams.get("groupId");
   const [roster, config] = await Promise.all([getRoster(), getConfig()]);
+  let members = roster.members;
+  if (groupId && groupId !== "all") {
+    const group = (roster.groups || []).find((g) => g.id === groupId);
+    if (!group) return NextResponse.json({ error: "Grupo no encontrado" }, { status: 404 });
+    const ids = new Set(group.memberIds);
+    members = roster.members.filter((m) => ids.has(m.id));
+  }
   const translations = await getItemNameTranslations();
-  const data = buildRaidLootZone(zoneId, roster.members, config, translations);
+  const data = buildRaidLootZone(zoneId, members, config, translations);
   if (!data) {
     return NextResponse.json({ error: "Zona no encontrada" }, { status: 404 });
   }

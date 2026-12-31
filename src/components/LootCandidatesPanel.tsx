@@ -22,12 +22,15 @@ export default function LootCandidatesPanel({
   groups,
   onResultChange,
   onChanged,
+  lockedGroupId,
 }: {
   result: LootEvaluation;
   groups: RaidGroup[];
   onResultChange: (result: LootEvaluation) => void;
   /** Se llama tras marcar/desmarcar un objeto como recibido (para refrescar resúmenes). */
   onChanged?: () => void;
+  /** Si viene de Botín de raid con un grupo seleccionado, la evaluación ya viene filtrada. */
+  lockedGroupId?: string;
 }) {
   const { council } = useCouncil();
   const { t } = useLanguage();
@@ -42,7 +45,7 @@ export default function LootCandidatesPanel({
     setTooltip({ item, x: rect.left, y: rect.bottom, label });
   }
 
-  const scopedGroup = groups.find((g) => g.id === groupScope);
+  const scopedGroup = lockedGroupId ? undefined : groups.find((g) => g.id === groupScope);
   const scopeIds = scopedGroup ? new Set(scopedGroup.memberIds) : null;
 
   const candidates = (result.candidates || []).filter((c) => {
@@ -62,7 +65,11 @@ export default function LootCandidatesPanel({
         body: JSON.stringify({ toggleReceived: { memberId, itemId: String(itemId) } }),
       });
       if (res.ok) {
-        const loot = await fetch(`/api/loot?itemId=${itemId}`).then((r) => r.json());
+        const groupQuery =
+          lockedGroupId && lockedGroupId !== "all"
+            ? `&groupId=${encodeURIComponent(lockedGroupId)}`
+            : "";
+        const loot = await fetch(`/api/loot?itemId=${itemId}${groupQuery}`).then((r) => r.json());
         onResultChange(loot);
         onChanged?.();
       }
@@ -85,17 +92,19 @@ export default function LootCandidatesPanel({
             />
             Mostrar no usables
           </label>
-          <select
-            className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs"
-            value={groupScope}
-            onChange={(e) => setGroupScope(e.target.value)}
-            title="Ámbito de personajes a evaluar"
-          >
-            <option value="all">Todo el roster (20/40)</option>
-            {groups.map((g) => (
-              <option key={g.id} value={g.id}>{g.name} ({g.memberIds.length}/10)</option>
-            ))}
-          </select>
+          {!lockedGroupId && (
+            <select
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs"
+              value={groupScope}
+              onChange={(e) => setGroupScope(e.target.value)}
+              title="Ámbito de personajes a evaluar"
+            >
+              <option value="all">Todo el roster</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>{g.name} ({g.memberIds.length}/10)</option>
+              ))}
+            </select>
+          )}
           <select
             className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs"
             value={roleFilter}

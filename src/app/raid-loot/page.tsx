@@ -69,6 +69,8 @@ export default function RaidLootPage() {
   const [zoneData, setZoneData] = useState<RaidLootZoneResponse | null>(null);
   const [loadingZone, setLoadingZone] = useState(false);
   const [groups, setGroups] = useState<RaidGroup[]>([]);
+  const [rosterCount, setRosterCount] = useState(0);
+  const [groupId, setGroupId] = useState("all");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Record<number, SelectedEntry>>({});
   const [evaluatedId, setEvaluatedId] = useState<number | null>(null);
@@ -80,6 +82,18 @@ export default function RaidLootPage() {
   const [pasteBusy, setPasteBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const evalRequest = useRef(0);
+  const zoneRequest = useRef(0);
+  const lastZoneRef = useRef<number | null>(null);
+
+  const urlFor = (id: number, group: string) => {
+    const params = new URLSearchParams();
+    params.set("zone", String(id));
+    if (group !== "all") params.set("group", group);
+    return `${window.location.pathname}?${params.toString()}`;
+  };
+
+  const groupQueryFor = (group: string) =>
+    group !== "all" ? `&groupId=${encodeURIComponent(group)}` : "";
 
   useEffect(() => {
     let cancelled = false;
@@ -93,15 +107,19 @@ export default function RaidLootPage() {
     ]).then(([lootPayload, rosterPayload]) => {
       if (cancelled) return;
       const list: RaidLootZoneInfo[] = lootPayload.zones || [];
+      const groupList: RaidGroup[] = rosterPayload.groups || [];
       setZones(list);
-      setGroups(rosterPayload.groups || []);
+      setGroups(groupList);
+      setRosterCount(rosterPayload.members?.length || 0);
       const params = new URLSearchParams(window.location.search);
       const fromUrl = Number(params.get("zone"));
+      const fromGroup = params.get("group");
       const initial =
         list.find((z) => z.id === fromUrl)?.id ??
         list.find((z) => z.id === 16597)?.id ??
         list[0]?.id;
       if (initial) setZoneId(initial);
+      if (fromGroup && groupList.some((g) => g.id === fromGroup)) setGroupId(fromGroup);
       setLoadingZones(false);
     });
     return () => {
@@ -109,49 +127,91 @@ export default function RaidLootPage() {
     };
   }, []);
 
-  const loadZone = useCallback(async (id: number, reset: boolean) => {
-    setLoadingZone(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/raid-loot?zoneId=${id}`);
-      const d = await res.json();
-      if (!res.ok) throw new Error(d.error || "Error al cargar el botín");
-      const data = d as RaidLootZoneResponse;
-      setZoneData(data);
-      if (reset) {
-        setExpanded(new Set(data.bosses[0] ? [data.bosses[0].key] : []));
-        setEvaluatedId(null);
-        setEvaluation(null);
-        setSelected({});
-      } else {
-        setSelected((prev) => {
-          const fresh = new Map<number, RaidLootItem>();
-          for (const boss of data.bosses) for (const item of boss.items) fresh.set(item.item.id, item);
-          const next = { ...prev };
-          for (const key of Object.keys(next)) {
-            const idNum = Number(key);
-            const found = fresh.get(idNum);
-            if (found) next[idNum] = { ...next[idNum], top: found.top, wantedCount: found.wantedCount };
-          }
-          return next;
-        });
+  const loadZone = useCallback(
+    async (id: number, reset: boolean) => {
+      const req = ++zoneRequest.current;
+      setLoadingZone(true);
+      setError("");
+      try {
+        const res = await fetch(`/api/raid-loot?zoneId=${id}${groupQueryFor(groupId)}`);
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "Error al cargar el botín");
+        if (zoneRequest.current !== req) return;
+        const data = d as RaidLootZoneResponse;
+        setZoneData(data);
+        if (reset) {
+          setExpanded(new Set(data.bosses[0] ? [data.bosses[0].key] : []));
+          setEvaluatedId(null);
+          setEvaluation(null);
+          setSelected({});
+        } else {
+          setSelected((prev) => {
+            const fresh = new Map<number, RaidLootItem>();
+            for (const boss of data.bosses) for (const item of boss.items) fresh.set(item.item.id, item);
+            const next = { ...prev };
+            for (const key of Object.keys(next)) {
+              const idNum = Number(key);
+              const found = fresh.get(idNum);
+              if (found) next[idNum] = { ...next[idNum], top: found.top, wantedCount: found.wantedCount };
+            }
+            return next;
+          });
+        }
+      } catch (e) {
+        if (zoneRequest.current !== req) return;
+        setError(e instanceof Error ? e.message : "Error");
+        if (reset) setZoneData(null);
+      } finally {
+        if (zoneRequest.current === req) setLoadingZone(false);
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Error");
-      if (reset) setZoneData(null);
-    } finally {
-      setLoadingZone(false);
-    }
-  }, []);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [groupId]
+  );
 
   useEffect(() => {
-    if (zoneId != null) loadZone(zoneId, true);
-  }, [zoneId, loadZone]);
+    if (zoneId == null) return;
+    const zoneChanged = lastZoneRef.current !== zoneId;
+    lastZoneRef.current = zoneId;
+    loadZone(zoneId, zoneChanged);
+  }, [zoneId, groupId, loadZone]);
+
+  // Al cambiar de grupo, cerrar la evaluación abierta (se recalcula con el nuevo ámbito).
+  useEffect(() => {
+    evalRequest.current++;
+    setEvaluatedId(null);
+    setEvaluation(null);
+    setLoadingEval(false);
+  }, [groupId]);
 
   function selectZone(id: number) {
     if (id === zoneId) return;
     setZoneId(id);
-    window.history.replaceState(null, "", `${window.location.pathname}?zone=${id}`);
+    window.history.replaceState(null, "", urlFor(id, groupId));
+  }
+
+  async function refreshPastedItems(targetGroup: string, items: RaidLootItem[]) {
+    if (items.length === 0) return;
+    try {
+      const query = groupQueryFor(targetGroup);
+      const evaluations = await Promise.all(
+        items.map((x) =>
+          fetch(`/api/loot?itemId=${x.item.id}${query}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        )
+      );
+      const next: RaidLootItem[] = [];
+      for (const ev of evaluations) if (ev) next.push(summarizeEvaluation(ev as LootEvaluation));
+      if (next.length > 0) setPastedItems(next);
+    } catch {}
+  }
+
+  function selectGroup(id: string) {
+    if (id === groupId) return;
+    setGroupId(id);
+    if (zoneId != null) window.history.replaceState(null, "", urlFor(zoneId, id));
+    if (pastedItems.length > 0) refreshPastedItems(id, pastedItems);
   }
 
   function toggleBoss(key: string) {
@@ -201,7 +261,7 @@ export default function RaidLootPage() {
     setLoadingEval(true);
     setError("");
     try {
-      const res = await fetch(`/api/loot?itemId=${itemId}`);
+      const res = await fetch(`/api/loot?itemId=${itemId}${groupQueryFor(groupId)}`);
       if (!res.ok) throw new Error("No se pudo evaluar el objeto");
       const data = (await res.json()) as LootEvaluation;
       if (evalRequest.current !== req) return;
@@ -254,9 +314,10 @@ export default function RaidLootPage() {
       const lookup = await lookupRes.json();
       const items: ItemIndexEntry[] = lookup.items || [];
       if (items.length === 0) throw new Error("Ninguno de esos ids está en el índice de objetos.");
+      const query = groupQueryFor(groupId);
       const evaluations = await Promise.all(
         items.map((it) =>
-          fetch(`/api/loot?itemId=${it.id}`)
+          fetch(`/api/loot?itemId=${it.id}${query}`)
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null)
         )
@@ -381,6 +442,7 @@ export default function RaidLootPage() {
             <LootCandidatesPanel
               result={evaluation}
               groups={groups}
+              lockedGroupId={groupId !== "all" ? groupId : undefined}
               onResultChange={applyEvaluation}
               onChanged={() => {
                 if (zoneId != null) loadZone(zoneId, false);
@@ -425,36 +487,69 @@ export default function RaidLootPage() {
             No hay datos de botín. Ejecuta <code>node scripts/build-items-index.mjs</code> para generarlos.
           </p>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            {featured.map((z) => (
-              <button
-                key={z.id}
-                type="button"
-                onClick={() => selectZone(z.id)}
-                className={`rounded-lg border px-3 py-1.5 text-sm transition ${
-                  zoneId === z.id
-                    ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
-                    : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                {z.name} <span className="text-[11px] text-slate-500">({z.itemCount})</span>
-              </button>
-            ))}
-            <select
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300"
-              value={zoneId != null && !featuredIds.has(zoneId) ? String(zoneId) : ""}
-              onChange={(e) => {
-                if (e.target.value) selectZone(Number(e.target.value));
-              }}
-              title="Otras zonas con botín"
-            >
-              <option value="">Otra zona ({otherZones.length})...</option>
-              {otherZones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.name} ({z.itemCount})
-                </option>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {featured.map((z) => (
+                <button
+                  key={z.id}
+                  type="button"
+                  onClick={() => selectZone(z.id)}
+                  className={`rounded-lg border px-3 py-1.5 text-sm transition ${
+                    zoneId === z.id
+                      ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
+                      : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  {z.name} <span className="text-[11px] text-slate-500">({z.itemCount})</span>
+                </button>
               ))}
-            </select>
+              <select
+                className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300"
+                value={zoneId != null && !featuredIds.has(zoneId) ? String(zoneId) : ""}
+                onChange={(e) => {
+                  if (e.target.value) selectZone(Number(e.target.value));
+                }}
+                title="Otras zonas con botín"
+              >
+                <option value="">Otra zona ({otherZones.length})...</option>
+                {otherZones.map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name} ({z.itemCount})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3">
+              <label
+                htmlFor="raid-group-filter"
+                className="text-xs font-medium uppercase tracking-wide text-slate-500"
+              >
+                Filtrar por grupo
+              </label>
+              <select
+                id="raid-group-filter"
+                className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200"
+                value={groupId}
+                onChange={(e) => selectGroup(e.target.value)}
+              >
+                <option value="all">Todos ({rosterCount})</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.memberIds.length}/10)
+                  </option>
+                ))}
+              </select>
+              {groupId !== "all" && (
+                <span className="text-xs text-amber-300">
+                  Mostrando solo {groups.find((g) => g.id === groupId)?.name || "el grupo seleccionado"}
+                </span>
+              )}
+              {groups.length === 0 && (
+                <span className="text-xs text-slate-500">
+                  Aún no hay grupos de 10 creados.
+                </span>
+              )}
+            </div>
           </div>
         )}
       </div>
