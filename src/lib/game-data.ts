@@ -181,11 +181,39 @@ export function getSpecLabel(classKey: ClassKey, specKey: string): string {
   return spec ? `${cls.label} · ${spec.label}` : cls?.label || specKey;
 }
 
+// Tipos de arma (enum WeaponType de wowsims/forever): 1 hacha, 2 daga, 3 puño,
+// 4 maza, 5 objeto de mano secundaria, 6 arma de asta, 7 escudo, 8 bastón, 9 espada.
+// Habilidades de arma de WoW Forever por clase (una mano vs dos manos).
+const CLASS_WEAPON_SKILLS: Record<ClassKey, { oneHand: number[]; twoHand: number[] }> = {
+  warrior: { oneHand: [1, 2, 3, 4, 9], twoHand: [1, 4, 6, 8, 9] },
+  paladin: { oneHand: [1, 4, 9], twoHand: [1, 4, 6, 9] },
+  hunter: { oneHand: [1, 2, 3, 9], twoHand: [1, 6, 8, 9] },
+  rogue: { oneHand: [1, 2, 3, 4, 9], twoHand: [] },
+  priest: { oneHand: [2, 4], twoHand: [8] },
+  shaman: { oneHand: [1, 2, 3, 4], twoHand: [1, 4, 8] },
+  mage: { oneHand: [2, 9], twoHand: [8] },
+  warlock: { oneHand: [2, 9], twoHand: [8] },
+  druid: { oneHand: [2, 3, 4], twoHand: [4, 6, 8] },
+};
+
+// Solo guerreros, pícaros y cazadores pueden empuñar dos armas (dual wield).
+export function canDualWield(classKey: ClassKey): boolean {
+  return classKey === "warrior" || classKey === "rogue" || classKey === "hunter";
+}
+
+/** ¿Puede esta clase llevar el objeto en este slot concreto (p. ej. un arma en la mano secundaria)? */
+export function canUseItemInSlot(item: ItemIndexEntry, member: Member, slot: Slot): boolean {
+  if (slot !== "offhand") return true;
+  // Escudos y objetos de mano secundaria (libros/orbes) no requieren dual wield.
+  if (item.weaponType === 7 || item.weaponType === 5) return true;
+  if (item.weaponType > 0) return canDualWield(member.classKey);
+  return true;
+}
+
 // Reglas de uso: armadura, clase, tipo de arma y slot.
 export function canEquip(item: ItemIndexEntry, member: Member): { ok: boolean; reason?: string } {
   const cls = CLASSES[member.classKey];
   if (!cls) return { ok: false, reason: "Clase desconocida" };
-  const caster = cls.key === "mage" || cls.key === "warlock" || cls.key === "priest";
 
   if (item.classAllowlist && item.classAllowlist.length > 0) {
     if (!item.classAllowlist.includes(cls.classId)) {
@@ -193,80 +221,72 @@ export function canEquip(item: ItemIndexEntry, member: Member): { ok: boolean; r
     }
   }
 
-  // En WoW Forever el tipo de armadura del DB de WowSims no siempre coincide
-  // con la clase del BiS; no bloqueamos por armorType (el BiS del sim manda).
+  // Cada clase puede llevar armadura de su tipo máximo o inferior (tela < cuero < malla < placas).
+  if (item.armorType > 0 && item.armorType > cls.armor) {
+    return { ok: false, reason: "Tipo de armadura superior a su clase" };
+  }
 
-  // Armas
   const w = item.weaponType;
   const h = item.handType;
   const r = item.rangedWeaponType;
 
   if (r) {
     if (r === 5) {
-      // Varita: puede usar cualquier clase con varita (en Forever, magos/brujos/sacerdotes y otros si tienen skill)
-      if (!caster && cls.key !== "hunter" && cls.key !== "paladin" && cls.key !== "druid" && cls.key !== "shaman") {
+      // Varitas: solo magos, sacerdotes y brujos.
+      if (!["mage", "priest", "warlock"].includes(cls.key)) {
         return { ok: false, reason: "No puede usar varitas" };
       }
       return { ok: true };
     }
-    if (r === 6 || r === 7 || r === 9) {
-      const relicClass = r === 6 ? "druid" : r === 7 ? "paladin" : "deathknight";
-      if (cls.key !== relicClass) return { ok: false, reason: "Símbolo de otra clase" };
+    if (r === 6) {
+      if (cls.key !== "druid") return { ok: false, reason: "Tótem de otra clase" };
+      return { ok: true };
+    }
+    if (r === 7) {
+      if (cls.key !== "paladin") return { ok: false, reason: "Símbolo de otra clase" };
       return { ok: true };
     }
     if (r === 8) {
-      if (cls.key !== "shaman") return { ok: false, reason: "Totem de chamán" };
+      if (cls.key !== "shaman") return { ok: false, reason: "Tótem de chamán" };
       return { ok: true };
     }
-    // Arcos, ballestas, armas de fuego, arrojadizas
-    const rangedAllowed = ["hunter", "rogue", "warrior"];
-    if (!rangedAllowed.includes(cls.key)) return { ok: false, reason: "No usa este arma a distancia" };
-    return { ok: true };
+    if (r === 1 || r === 2 || r === 3 || r === 4) {
+      // Arcos, ballestas, armas de fuego, arrojadizas.
+      if (!["warrior", "hunter", "rogue"].includes(cls.key)) {
+        return { ok: false, reason: "No usa este arma a distancia" };
+      }
+      return { ok: true };
+    }
+    return { ok: false, reason: "Arma a distancia no válida" };
   }
+
+  if (!w) return { ok: true }; // armadura, anillos, abalorios, etc.
 
   if (w === 7) {
     // Escudos
-    if (!["warrior", "paladin", "shaman"].includes(cls.key)) return { ok: false, reason: "No puede llevar escudos" };
-    return { ok: true };
-  }
-  if (w === 5) {
-    // Mano secundaria (libros/orbes)
-    if (!caster && cls.key !== "shaman") return { ok: false, reason: "No puede llevar objeto de mano secundaria" };
-    return { ok: true };
-  }
-  if (w === 8) {
-    // Bastones (2H)
-    const staffClasses = ["warrior", "druid", "mage", "warlock", "priest", "hunter", "rogue", "shaman"];
-    if (!staffClasses.includes(cls.key)) return { ok: false, reason: "No usa bastones" };
-    return { ok: true };
-  }
-  if (w === 6) {
-    // Armas en bastón: guerrero, cazador, pícaro*
-    if (!["warrior", "hunter"].includes(cls.key)) return { ok: false, reason: "No usa armas en bastón" };
-    return { ok: true };
-  }
-  if (w === 1 || w === 4 || w === 9) {
-    // Hachas, mazas, espadas
-    if (h === 4 && (cls.key === "rogue" || cls.key === "priest" || cls.key === "mage" || cls.key === "warlock")) {
-      return { ok: false, reason: "No usa armas a dos manos de este tipo" };
+    if (!["warrior", "paladin", "shaman"].includes(cls.key)) {
+      return { ok: false, reason: "No puede llevar escudos" };
     }
-    if (h === 4 && cls.key === "druid") return { ok: false, reason: "El druida no usa esta arma a dos manos" };
-    if (h === 4 && cls.key === "shaman" && w === 9) return { ok: false, reason: "El chamán no usa espadas a dos manos" };
-    return { ok: true };
-  }
-  if (w === 2) {
-    // Dagas
-    if (!["warrior", "rogue", "priest", "mage", "warlock", "druid", "shaman", "hunter"].includes(cls.key)) {
-      return { ok: false, reason: "No usa dagas" };
-    }
-    return { ok: true };
-  }
-  if (w === 3) {
-    // Puños
-    if (!["warrior", "rogue", "shaman", "hunter"].includes(cls.key)) return { ok: false, reason: "No usa puños" };
     return { ok: true };
   }
 
+  if (w === 5) {
+    // Objetos de mano secundaria (libros, orbes, frascos): cualquier clase,
+    // salvo que el objeto tenga classAllowlist (ya comprobado arriba).
+    return { ok: true };
+  }
+
+  const skills = CLASS_WEAPON_SKILLS[cls.key];
+  const twoHand = h === 4;
+  const allowed = twoHand ? skills.twoHand : skills.oneHand;
+  if (!allowed.includes(w)) {
+    return {
+      ok: false,
+      reason: twoHand
+        ? "No puede usar armas a dos manos de ese tipo"
+        : "No puede usar ese tipo de arma",
+    };
+  }
   return { ok: true };
 }
 

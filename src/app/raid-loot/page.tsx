@@ -16,7 +16,7 @@ import {
 } from "@/lib/types";
 import type { LootEvaluation } from "@/lib/loot";
 
-const FEATURED_ZONE_IDS = [16597, 2159, 1584, 2677];
+const FEATURED_ZONE_IDS = [16597, 2159, 16871];
 
 interface SelectedEntry {
   item: ItemIndexEntry;

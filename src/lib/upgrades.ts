@@ -1,4 +1,4 @@
-import { canEquip, defaultWeightsForSpec, getSpecLabel, scoreItem } from "./game-data";
+import { canEquip, canUseItemInSlot, defaultWeightsForSpec, getSpecLabel, scoreItem } from "./game-data";
 import { evaluateLoot } from "./loot";
 import { getAllItems, getItemById, withTranslations } from "./items";
 import {
@@ -43,6 +43,7 @@ function upgradeDelta(
   const currentMain = member.current.mainhand ? getItemById(member.current.mainhand.id) : undefined;
   const off = member.current.offhand ? getItemById(member.current.offhand.id) : undefined;
 
+  if (!canUseItemInSlot(item, member, slot)) return null;
   if (slot === "offhand" && isTwoHand(currentMain)) return null;
 
   let currentScore = scoreItem(current, weights);
@@ -124,6 +125,7 @@ export function buildMemberUpgrades(
     const bisId = member.bis[slot]?.id;
     for (const item of allItems) {
       if (!item.slots.includes(slot)) continue;
+      if (!canUseItemInSlot(item, member, slot)) continue;
       if (item.id === curId || item.id === bisId) continue;
       if (receivedSet.has(String(item.id))) continue;
       if (item.quality < 3) continue;

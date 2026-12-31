@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ItemIcon } from "@/components/ItemTooltip";
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+import ItemTooltip, { ItemIcon, type TooltipState } from "@/components/ItemTooltip";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getSpecLabel, QUALITY_COLORS } from "@/lib/game-data";
 import { slugifyName } from "@/lib/slug";
@@ -13,15 +13,29 @@ import {
   type MemberUpgradesResponse,
 } from "@/lib/types";
 
-function ItemLabel({ item }: { item: ItemIndexEntry }) {
+function ItemLabel({
+  item,
+  label,
+  onOpen,
+}: {
+  item: ItemIndexEntry;
+  label?: string;
+  onOpen: (e: ReactMouseEvent<HTMLElement>, item: ItemIndexEntry, label?: string) => void;
+}) {
   const { t } = useLanguage();
   const color = QUALITY_COLORS[item.quality] || "#fff";
   return (
-    <span className="inline-flex items-center gap-1.5 text-left" style={{ color }}>
+    <button
+      type="button"
+      className="inline-flex items-center gap-1.5 text-left hover:underline"
+      style={{ color }}
+      title="Ver detalles del objeto"
+      onClick={(e) => onOpen(e, item, label)}
+    >
       <ItemIcon icon={item.icon} iconUrl={item.iconUrl} color={color} size={18} />
       <span>{t(item)}</span>
       <span className="text-[11px] opacity-70">ilvl {item.ilvl}</span>
-    </span>
+    </button>
   );
 }
 
@@ -32,6 +46,12 @@ export default function MejorasPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+  function openTooltip(e: ReactMouseEvent<HTMLElement>, item: ItemIndexEntry, label?: string) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setTooltip({ item, x: rect.left, y: rect.bottom, label });
+  }
 
   useEffect(() => {
     fetch("/api/roster")
@@ -195,7 +215,7 @@ export default function MejorasPage() {
                         <td className="py-2.5 pr-3 text-xs text-slate-500">{SLOT_LABELS[row.slot]}</td>
                         <td className="py-2.5 pr-3">
                           {row.current ? (
-                            <ItemLabel item={row.current} />
+                            <ItemLabel item={row.current} label="Equipado ahora" onOpen={openTooltip} />
                           ) : row.currentId ? (
                             <span className="text-xs text-slate-500">Objeto #{row.currentId}</span>
                           ) : (
@@ -204,7 +224,7 @@ export default function MejorasPage() {
                         </td>
                         <td className="py-2.5 pr-3">
                           {row.bis ? (
-                            <ItemLabel item={row.bis} />
+                            <ItemLabel item={row.bis} label="BiS (WowSims)" onOpen={openTooltip} />
                           ) : (
                             <span className="text-xs text-slate-500">Objeto #{row.bisId}</span>
                           )}
@@ -268,11 +288,11 @@ export default function MejorasPage() {
                       <tr key={`${u.slot}-${u.item.id}`}>
                         <td className="py-2.5 pr-3 text-xs text-slate-500">{SLOT_LABELS[u.slot]}</td>
                         <td className="py-2.5 pr-3">
-                          <ItemLabel item={u.item} />
+                          <ItemLabel item={u.item} label="Mejora estimada" onOpen={openTooltip} />
                         </td>
                         <td className="py-2.5 pr-3">
                           {u.current ? (
-                            <ItemLabel item={u.current} />
+                            <ItemLabel item={u.current} label="Equipado ahora" onOpen={openTooltip} />
                           ) : (
                             <span className="text-xs text-slate-500">Hueco</span>
                           )}
@@ -303,6 +323,8 @@ export default function MejorasPage() {
           </div>
         </>
       )}
+
+      <ItemTooltip tooltip={tooltip} onClose={() => setTooltip(null)} />
     </div>
   );
 }

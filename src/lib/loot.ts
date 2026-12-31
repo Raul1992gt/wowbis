@@ -1,4 +1,11 @@
-import { canEquip, defaultWeightsForSpec, getSpec, getSpecLabel, scoreItem } from "./game-data";
+import {
+  canEquip,
+  canUseItemInSlot,
+  defaultWeightsForSpec,
+  getSpec,
+  getSpecLabel,
+  scoreItem,
+} from "./game-data";
 import { getItemById } from "./items";
 import type { AppConfig, ItemIndexEntry, Member, Slot } from "./types";
 
@@ -59,8 +66,14 @@ export function evaluateLoot(itemId: number, roster: Member[], config: AppConfig
       }
     }
     const isBis = Boolean(bisSlot);
+    // Slots válidos para esta clase (p. ej. arma en mano secundaria solo con dual wield).
+    const memberSlots = isBis ? slots : slots.filter((s) => canUseItemInSlot(item, member, s));
     // Si el propio BiS del sim incluye el objeto, es usable por esa clase pase lo que pase.
-    const usable = isBis ? { ok: true } : canEquip(item, member);
+    const usable = isBis
+      ? { ok: true }
+      : memberSlots.length === 0
+        ? { ok: false, reason: "No puede usar ese objeto en esa mano" }
+        : canEquip(item, member);
     const weights = weightsFor(member, config);
     const newScore = scoreItem(item, weights);
     const spec = getSpec(member);
@@ -80,18 +93,18 @@ export function evaluateLoot(itemId: number, roster: Member[], config: AppConfig
     };
 
     if (!usable.ok) {
-      return { ...base, status: "unusable" as const, currentSlot: slots[0], currentScore: 0, newScore, delta: 0, deltaPct: 0 };
+      return { ...base, status: "unusable" as const, currentSlot: memberSlots[0] || slots[0], currentScore: 0, newScore, delta: 0, deltaPct: 0 };
     }
 
     let alreadyEquipped = false;
-    let currentSlot: Slot = slots[0];
+    let currentSlot: Slot = memberSlots[0] || slots[0];
     let bestDelta = -Infinity;
     let currentScore = 0;
     let currentItem: ItemIndexEntry | undefined;
     let note: string | undefined;
 
     // Para cada slot donde encaja el objeto, comparamos contra lo que lleva ahora.
-    for (const s of slots) {
+    for (const s of memberSlots) {
       const eq = member.current[s];
       const equipped = eq ? getItemById(eq.id) : undefined;
       const eqScore = scoreItem(equipped, weights);
