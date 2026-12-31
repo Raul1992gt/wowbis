@@ -146,7 +146,7 @@ export default function RaidLootPage() {
         const data = d as RaidLootZoneResponse;
         setZoneData(data);
         if (reset) {
-          setExpanded(new Set(data.bosses[0] ? [data.bosses[0].key] : []));
+          setExpanded(new Set());
           setEvaluatedId(null);
           setEvaluation(null);
           setSelected({});
