@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import LootCandidatesPanel from "@/components/LootCandidatesPanel";
-import { ItemIcon } from "@/components/ItemTooltip";
+import ItemTooltip, { ItemIcon, type TooltipState } from "@/components/ItemTooltip";
 import { useLanguage } from "@/components/LanguageProvider";
 import { QUALITY_COLORS } from "@/lib/game-data";
 import {
@@ -81,9 +81,15 @@ export default function RaidLootPage() {
   const [pastedItems, setPastedItems] = useState<RaidLootItem[]>([]);
   const [pasteBusy, setPasteBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const evalRequest = useRef(0);
   const zoneRequest = useRef(0);
   const lastZoneRef = useRef<number | null>(null);
+
+  function openTooltip(e: ReactMouseEvent<HTMLElement>, item: ItemIndexEntry, label?: string) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setTooltip({ item, x: rect.left, y: rect.bottom, label });
+  }
 
   const urlFor = (id: number, group: string) => {
     const params = new URLSearchParams();
@@ -384,12 +390,25 @@ export default function RaidLootPage() {
             title="Marcar como objeto caído (para el resumen de la noche)"
             className="mt-1.5 accent-amber-500"
           />
-          <ItemIcon icon={item.icon} iconUrl={item.iconUrl} color={color} size={32} />
+          <button
+            type="button"
+            className="rounded transition hover:ring-2 hover:ring-amber-500/50"
+            title="Ver detalles del objeto"
+            onClick={(e) => openTooltip(e, item, bossName)}
+          >
+            <ItemIcon icon={item.icon} iconUrl={item.iconUrl} color={color} size={32} />
+          </button>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium" style={{ color }}>
+              <button
+                type="button"
+                className="font-medium hover:underline"
+                style={{ color }}
+                title="Ver detalles del objeto"
+                onClick={(e) => openTooltip(e, item, bossName)}
+              >
                 {t(item)}
-              </span>
+              </button>
               <span className="text-[11px] text-slate-500">
                 {item.slots.map((s) => SLOT_LABELS[s]).join("/")} · ilvl {item.ilvl} · #{item.id}
               </span>
@@ -663,6 +682,8 @@ export default function RaidLootPage() {
           </div>
         )}
       </div>
+
+      <ItemTooltip tooltip={tooltip} onClose={() => setTooltip(null)} />
     </div>
   );
 }
