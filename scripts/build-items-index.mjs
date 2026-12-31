@@ -68,6 +68,63 @@ for (const [id, nameEs] of prevNameEs) {
   if (!(esMap[id] || esMap[String(id)])) esMap[id] = nameEs;
 }
 
+const zoneNameById = new Map((db.zones || []).map((z) => [z.id, z.name]));
+const npcNameById = new Map((db.npcs || []).map((n) => [n.id, n.name]));
+
+function slugPart(value) {
+  return String(value)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// Fuentes de drop con zona (los "World Drop" sin zona no entran en el mapa de raids).
+function extractDrops(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const source of raw.sources || []) {
+    const drop = source?.drop;
+    if (!drop || !drop.zoneId) continue;
+    const zone = zoneNameById.get(drop.zoneId) || `Zona #${drop.zoneId}`;
+    const boss = drop.npcId
+      ? npcNameById.get(drop.npcId) || `NPC #${drop.npcId}`
+      : drop.otherName || "Otros";
+    const key = drop.npcId ? `npc-${drop.npcId}` : `other-${slugPart(boss) || "otros"}`;
+    const dedupeKey = `${drop.zoneId}:${key}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push({
+      zoneId: drop.zoneId,
+      zone,
+      boss,
+      key,
+      ...(drop.npcId ? { npcId: drop.npcId } : {}),
+    });
+  }
+  return out;
+}
+
+const lootZones = new Map();
+function addToLootIndex(itemId, drops) {
+  for (const d of drops) {
+    if (!lootZones.has(d.zoneId)) {
+      lootZones.set(d.zoneId, { id: d.zoneId, name: d.zone, bosses: new Map() });
+    }
+    const zone = lootZones.get(d.zoneId);
+    if (!zone.bosses.has(d.key)) {
+      zone.bosses.set(d.key, {
+        key: d.key,
+        name: d.boss,
+        ...(d.npcId ? { npcId: d.npcId } : {}),
+        itemIds: new Set(),
+      });
+    }
+    zone.bosses.get(d.key).itemIds.add(itemId);
+  }
+}
+
 // Enums de proto/common.proto (wowsims/forever)
 const ITEM_TYPE_TO_SLOTS = {
   1: ["head"],
@@ -138,6 +195,16 @@ for (const raw of db.items || []) {
   }
   if (raw.setName) item.setName = raw.setName;
   if (prevIconUrls.has(raw.id)) item.iconUrl = prevIconUrls.get(raw.id);
+  const drops = extractDrops(raw);
+  if (drops.length) {
+    item.drops = drops.map(({ zoneId, zone, boss, npcId }) => ({
+      zoneId,
+      zone,
+      boss,
+      ...(npcId ? { npcId } : {}),
+    }));
+    addToLootIndex(raw.id, drops);
+  }
   items.push(item);
 }
 
@@ -150,3 +217,35 @@ const payload = {
 };
 fs.writeFileSync(out, JSON.stringify(payload));
 console.log(`Índice generado: ${items.length} items -> ${out}`);
+
+const OTHER_BOSS_RE = /^(trash|multiple npcs|cache|chest|arena|otros)/i;
+const lootIndex = [...lootZones.values()]
+  .map((zone) => ({
+    id: zone.id,
+    name: zone.name,
+    bosses: [...zone.bosses.values()]
+      .map((b) => ({
+        key: b.key,
+        name: b.name,
+        ...(b.npcId ? { npcId: b.npcId } : {}),
+        itemIds: [...b.itemIds].sort((a, b) => a - b),
+      }))
+      .sort((a, b) => {
+        const aOther = OTHER_BOSS_RE.test(a.name) ? 1 : 0;
+        const bOther = OTHER_BOSS_RE.test(b.name) ? 1 : 0;
+        if (aOther !== bOther) return aOther - bOther;
+        return a.name.localeCompare(b.name);
+      }),
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+const lootOut = path.join(root, "data", "loot.index.json");
+fs.writeFileSync(
+  lootOut,
+  JSON.stringify({
+    generatedAt: payload.generatedAt,
+    source: payload.source,
+    zones: lootIndex,
+  })
+);
+const bossCount = lootIndex.reduce((acc, z) => acc + z.bosses.length, 0);
+console.log(`Índice de botín: ${lootIndex.length} zonas, ${bossCount} jefes/grupos -> ${lootOut}`);

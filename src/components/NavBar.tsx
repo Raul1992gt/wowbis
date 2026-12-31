@@ -38,6 +38,8 @@ export function NavBar() {
 
   const links = [
     { href: "/", label: "Buscador de loot" },
+    { href: "/raid-loot", label: "Botín de raid" },
+    { href: "/mejoras", label: "Mis mejoras" },
     { href: "/roster", label: "Roster" },
     { href: "/groups", label: "Grupos 10" },
     { href: "/weights", label: "Pesos" },
@@ -50,7 +52,7 @@ export function NavBar() {
           <Link href="/" className="text-lg font-bold tracking-tight text-amber-400">
             WoWBis <span className="text-xs font-normal text-slate-500">Forever EU</span>
           </Link>
-          <nav className="flex gap-1">
+          <nav className="flex flex-wrap gap-1">
             {links.map((l) => (
               <Link
                 key={l.href}

@@ -113,6 +113,13 @@ export interface AppConfig {
   specWeights: WeightsConfig;
 }
 
+export interface ItemDrop {
+  zoneId: number;
+  zone: string;
+  boss: string;
+  npcId?: number;
+}
+
 export interface ItemIndexEntry {
   id: number;
   name: string;
@@ -134,4 +141,100 @@ export interface ItemIndexEntry {
   stats: Record<string, number>;
   classAllowlist?: number[];
   setName?: string;
+  /** Zonas/jefes donde cae el objeto según WowSims db.json. */
+  drops?: ItemDrop[];
+}
+
+export interface LootBossIndex {
+  key: string;
+  name: string;
+  npcId?: number;
+  itemIds: number[];
+}
+
+export interface LootZoneIndex {
+  id: number;
+  name: string;
+  bosses: LootBossIndex[];
+}
+
+export interface LootIndexFile {
+  generatedAt: string;
+  source: string;
+  zones: LootZoneIndex[];
+}
+
+export type LootCandidateStatus = "bis" | "upgrade" | "equal" | "downgrade" | "equipped" | "unusable";
+
+export interface RaidLootCandidateSummary {
+  memberId: string;
+  name: string;
+  classKey: ClassKey;
+  specKey: string;
+  status: LootCandidateStatus;
+  delta: number;
+  deltaPct: number;
+  received: boolean;
+}
+
+export interface RaidLootItem {
+  item: ItemIndexEntry;
+  bisCount: number;
+  upgradeCount: number;
+  wantedCount: number;
+  top: RaidLootCandidateSummary[];
+}
+
+export interface RaidLootBoss {
+  key: string;
+  name: string;
+  npcId?: number;
+  items: RaidLootItem[];
+}
+
+export interface RaidLootZoneInfo {
+  id: number;
+  name: string;
+  itemCount: number;
+  bossCount: number;
+}
+
+export interface RaidLootZoneResponse {
+  zone: { id: number; name: string };
+  bosses: RaidLootBoss[];
+}
+
+export interface MemberUpgradeOption {
+  slot: Slot;
+  item: ItemIndexEntry;
+  current?: ItemIndexEntry;
+  delta: number;
+  deltaPct: number;
+  contestedBy: number;
+}
+
+export interface MemberMissingBis {
+  slot: Slot;
+  bisId?: number;
+  bis?: ItemIndexEntry;
+  currentId?: number;
+  current?: ItemIndexEntry;
+  received: boolean;
+  contestedBy: number;
+}
+
+export interface MemberUpgradesResponse {
+  member: {
+    id: string;
+    name: string;
+    charName: string;
+    classKey: ClassKey;
+    specKey: string;
+    specLabel: string;
+    notes?: string;
+  };
+  progress: { owned: number; total: number; pct: number };
+  missingBis: MemberMissingBis[];
+  upgrades: MemberUpgradeOption[];
+  generatedAt: string;
 }

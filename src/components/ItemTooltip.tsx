@@ -162,6 +162,11 @@ export default function ItemTooltip({
         {typeParts.join(" · ")}
         {item.reqLvl > 0 && <div>Requiere nivel {item.reqLvl}</div>}
         {item.phase > 0 && <div className="text-slate-500">Fase {item.phase}</div>}
+        {item.drops && item.drops.length > 0 && (
+          <div className="text-slate-400">
+            Cae en: {item.drops.map((d) => `${d.boss} (${d.zone})`).join(", ")}
+          </div>
+        )}
       </div>
 
       {stats.length > 0 && (
