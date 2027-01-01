@@ -172,7 +172,8 @@ local function escapeString(s)
   s = string.gsub(s, "\n", "\\n")
   s = string.gsub(s, "\r", "\\r")
   s = string.gsub(s, "\t", "\\t")
-  s = string.gsub(s, "[\0-\8\11\12\14-\31]", function(c)
+  -- %z en lugar de \0: el motor de patrones de WoW no admite NUL literal en el patrón.
+  s = string.gsub(s, "[%z\1-\8\11\12\14-\31]", function(c)
     return string.format("\\u%04x", string.byte(c))
   end)
   return '"' .. s .. '"'

@@ -1000,12 +1000,36 @@ function buildSessionPanel(panel)
   desc:SetPoint("TOPLEFT", 6, -30)
   desc:SetWidth(820)
   desc:SetJustifyH("LEFT")
-  local eb = editBox(sessionUI.importFrame, 840, 360, true)
-  eb:SetPoint("TOPLEFT", 4, -62)
+  -- Un EditBox multilínea de WoW crece en altura con el texto: con un código de
+  -- raid largo taparía los botones de debajo. Lo metemos en un ScrollFrame de
+  -- altura fija para que el texto haga scroll dentro y los botones sigan visibles.
+  local importScroll = CreateFrame("ScrollFrame", nil, sessionUI.importFrame)
+  importScroll:SetPoint("TOPLEFT", 4, -62)
+  importScroll:SetSize(840, 360)
+  importScroll:EnableMouseWheel(true)
+  local eb = editBox(importScroll, 840, 360, true)
+  eb:SetPoint("TOPLEFT", 0, 0)
+  eb:SetWidth(840)
+  importScroll:SetScrollChild(eb)
+  eb:EnableMouseWheel(true)
+  local function scrollImport(delta)
+    local maxScroll = importScroll.maxScroll or 0
+    local cur = math.max(0, math.min(maxScroll, importScroll:GetVerticalScroll() - delta * 28))
+    importScroll:SetVerticalScroll(cur)
+  end
+  importScroll:SetScript("OnMouseWheel", function(_, delta) scrollImport(delta) end)
+  eb:SetScript("OnMouseWheel", function(_, delta) scrollImport(delta) end)
   eb:SetScript("OnTextChanged", function(self, userInput)
-    if userInput then state.importText = self:GetText() or "" end
+    local text = self:GetText() or ""
+    if userInput then state.importText = text end
+    -- Altura aproximada del contenido para poder hacer scroll con el texto pegado.
+    local lines = math.max(1, math.ceil(#text / 120))
+    local contentHeight = math.max(360, lines * 15 + 20)
+    self:SetHeight(contentHeight)
+    importScroll.maxScroll = math.max(0, contentHeight - 360)
   end)
   sessionUI.importBox = eb
+  sessionUI.importScroll = importScroll
   local btn = button(sessionUI.importFrame, "Importar código de raid", 200, 26, function()
     local old = W.Session.active
     local text = sessionUI.importBox:GetText()

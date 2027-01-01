@@ -2,7 +2,7 @@
 ## Title: WoWBis Loot Council
 ## Notes: Loot Council para WoW Forever con datos de WoWBis (prioridad, preparación y sesiones)
 ## Author: WoWBis
-## Version: 0.1.0
+## Version: 0.1.2
 ## SavedVariables: WoWBisDB
 ## X-Category: Raid
 ## X-Website: https://github.com/
