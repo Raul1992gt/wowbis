@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Redis } from "@upstash/redis";
-import type { AppConfig, RosterState, WeightsConfig } from "./types";
+import type { AppConfig, RaidSession, RaidSessionSummary, RosterState, WeightsConfig } from "./types";
 import { CLASSES, defaultWeightsForSpec } from "./game-data";
 import { mergeEquippedHistory } from "./equipment-history";
 import type { ClassKey } from "./types";
@@ -10,9 +10,12 @@ import baseItemEs from "../../data/items.es.json";
 const ROSTER_KEY = "wowbis:roster";
 const CONFIG_KEY = "wowbis:config";
 const ITEM_NAMES_KEY = "wowbis:item_names_es";
+const SESSIONS_INDEX_KEY = "wowbis:sessions:index";
+const SESSION_KEY_PREFIX = "wowbis:session:";
 const LOCAL_ROSTER = path.join(process.cwd(), "data", "roster.local.json");
 const LOCAL_CONFIG = path.join(process.cwd(), "data", "config.local.json");
 const LOCAL_ITEM_NAMES = path.join(process.cwd(), "data", "items.es.local.json");
+const LOCAL_SESSIONS = path.join(process.cwd(), "data", "sessions.local.json");
 
 function getRedis(): Redis | null {
   // Vercel KV / Upstash Marketplace inyecta KV_REST_API_*;
@@ -143,6 +146,94 @@ export async function getItemNameTranslations(): Promise<Record<number, string>>
   } catch {
     return base;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Sesiones de raid (historial del addon). Solo se leen desde el council.
+// ---------------------------------------------------------------------------
+
+export function summarizeSession(session: RaidSession): RaidSessionSummary {
+  const participants = session.participants || [];
+  const awards = session.awards || [];
+  return {
+    id: session.id,
+    createdAt: session.createdAt,
+    ...(session.importedAt ? { importedAt: session.importedAt } : {}),
+    ...(session.zoneId ? { zoneId: session.zoneId } : {}),
+    ...(session.zoneName ? { zoneName: session.zoneName } : {}),
+    ...(session.groupId ? { groupId: session.groupId } : {}),
+    ...(session.groupName ? { groupName: session.groupName } : {}),
+    ...(session.host ? { host: session.host } : {}),
+    ...(session.lootMode ? { lootMode: session.lootMode } : {}),
+    participantCount: participants.length,
+    presentCount: participants.filter((p) => p.present === true).length,
+    awardCount: awards.length,
+    mainAwardCount: awards.filter((a) => a.kind === "main" || a.kind === "offspec").length,
+  };
+}
+
+function normalizeSession(raw: RaidSession): RaidSession {
+  return {
+    ...raw,
+    id: String(raw.id),
+    createdAt: raw.createdAt || new Date().toISOString(),
+    participants: Array.isArray(raw.participants) ? raw.participants : [],
+    awards: Array.isArray(raw.awards) ? raw.awards : [],
+  };
+}
+
+export async function listSessions(): Promise<RaidSessionSummary[]> {
+  const redis = getRedis();
+  if (redis) {
+    const value = await redis.get<RaidSessionSummary[]>(SESSIONS_INDEX_KEY);
+    return Array.isArray(value) ? [...value].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) : [];
+  }
+  const local = readLocal<RaidSession[]>(LOCAL_SESSIONS) || [];
+  return local.map(summarizeSession).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+export async function getSession(id: string): Promise<RaidSession | null> {
+  const redis = getRedis();
+  if (redis) {
+    const value = await redis.get<RaidSession>(`${SESSION_KEY_PREFIX}${id}`);
+    return value ? normalizeSession(value) : null;
+  }
+  const local = readLocal<RaidSession[]>(LOCAL_SESSIONS) || [];
+  const found = local.find((s) => s.id === id);
+  return found ? normalizeSession(found) : null;
+}
+
+export async function saveSession(session: RaidSession): Promise<RaidSession> {
+  const next = normalizeSession(session);
+  const summary = summarizeSession(next);
+  const redis = getRedis();
+  if (redis) {
+    const index = (await redis.get<RaidSessionSummary[]>(SESSIONS_INDEX_KEY)) || [];
+    const cleanIndex = Array.isArray(index) ? index.filter((s) => s.id !== next.id) : [];
+    cleanIndex.unshift(summary);
+    await redis.set(`${SESSION_KEY_PREFIX}${next.id}`, next);
+    await redis.set(SESSIONS_INDEX_KEY, cleanIndex.slice(0, 200));
+    return next;
+  }
+  const local = readLocal<RaidSession[]>(LOCAL_SESSIONS) || [];
+  const merged = [next, ...local.filter((s) => s.id !== next.id)];
+  writeLocal(LOCAL_SESSIONS, merged.slice(0, 200));
+  return next;
+}
+
+export async function deleteSession(id: string): Promise<boolean> {
+  const redis = getRedis();
+  if (redis) {
+    const index = (await redis.get<RaidSessionSummary[]>(SESSIONS_INDEX_KEY)) || [];
+    const clean = (Array.isArray(index) ? index : []).filter((s) => s.id !== id);
+    await redis.set(SESSIONS_INDEX_KEY, clean);
+    await redis.del(`${SESSION_KEY_PREFIX}${id}`);
+    return true;
+  }
+  const local = readLocal<RaidSession[]>(LOCAL_SESSIONS) || [];
+  const next = local.filter((s) => s.id !== id);
+  writeLocal(LOCAL_SESSIONS, next);
+  return next.length !== local.length;
 }
 
 /** Guarda (fusionando) nombres en español obtenidos de la API de Armory. */

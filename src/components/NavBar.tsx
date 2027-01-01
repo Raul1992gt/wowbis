@@ -43,6 +43,7 @@ export function NavBar() {
     { href: "/roster", label: "Roster" },
     { href: "/groups", label: "Grupos 10" },
     { href: "/weights", label: "Pesos" },
+    { href: "/addon", label: "Addon" },
   ];
 
   return (

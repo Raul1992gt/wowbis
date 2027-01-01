@@ -11,7 +11,7 @@ Lectura pública; edición solo council mediante contraseña compartida.
 
 ## Stack
 - Next.js 14 (App Router) + TypeScript + Tailwind
-- Persistencia: **Upstash Redis** (una clave `wowbis:roster` + `wowbis:config`); en local sin Redis usa `data/roster.local.json` / `data/config.local.json`
+- Persistencia: **Upstash Redis** (`wowbis:roster`, `wowbis:config`, `wowbis:sessions:index` y `wowbis:session:<id>`); en local sin Redis usa `data/roster.local.json` / `data/config.local.json` / `data/sessions.local.json`
 - Índice de objetos: `data/items.index.json` (7.885 items de `wowsims/forever` `assets/database/db.json`), generado por `npm run build:index`
 
 ## Puesta en marcha local
@@ -52,6 +52,28 @@ Abre http://localhost:3000. Sin credenciales de Blizzard/Redis la app funciona B
 - Un **JSON exportado desde WoWBis** (`{ members, groups }`) fusiona con el roster/grupos actuales sin borrar lo existente.
 - Al pulsar los objetos del equipo sale un tooltip estilo Wowhead con stats y enlace a `wowhead.com/forever/item=<id>`.
 
+## Addon de Loot Council (WoW Forever 1.60.x)
+
+El addon vive en `addon/WoWBis/` y se comunica con la web **solo copiando/pegando códigos JSON** (sin HTTP ni automatismos de botín/comercio; el addon recomienda y registra, el oficial decide y comercia a mano).
+
+### Instalar / actualizar
+```bash
+npm run addon:deploy
+```
+Copia el addon a `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\WoWBis\` (o a la ruta que pases: `npm run addon:deploy -- "D:\...\AddOns\WoWBis"`). En el juego: `/reload` o reinicia el cliente. Abre con `/wb`.
+
+### Flujo de raid
+1. **Web → Addon** (página `/addon`, solo council): elige zona y grupo, pulsa **Generar código** y copia el código de raid.
+2. En el juego: `/wb` → pestaña **Sesión** → pega el código → **Importar código de raid**. Todos los oficiales importan el mismo código; el host se elige automáticamente por mensajes de addon (o se fuerza con `/wb host`).
+3. Pestaña **Botín**: los drops aparecen por `CHAT_MSG_LOOT`/`LOOT_OPENED` o se añaden a mano pegando un link/ID. La tabla ordena por prioridad primaria (BiS, mejora %, progreso y equidad de la sesión) y usa la preparación **solo como desempate** dentro del margen `tieEpsilon`. Los botones `Asignar`/`OS`/`Desencantar`/`Banca`/`Libre`/`Sin asignar` registran la decisión (con **Deshacer**).
+4. Pestaña **Preparación**: marca presencia, puntualidad, frasco, elixires y actitud. `Marcar presentes (raid)` usa el roster real; `Escanear buffs` detecta frascos/elixires (IDs de aura primero, nombres localizados después). Los checkboxes manuales siempre prevalecen.
+5. **Addon → Web**: pestaña **Sesión** → **Generar exportación** → copia el código y pégalo en `/addon` → **Importar sesión**. Se actualizan los objetos recibidos y queda el historial (reimportar el mismo código actualiza la sesión). Borrar una sesión del historial no revierte «Recibidos».
+
+### Auras de frascos/elixires
+Para mapear los `spellId` reales de tu cliente, bebe un frasco/elixir y ejecuta `/wb probe` (funciona con o sin sesión activa); pega la salida y añade esos IDs a `auraIds` en `data/consumables.json`. Mientras tanto se detectan por nombre (`auraNames`) y siempre queda el marcado manual. Los frascos naturales cuentan como frasco válido en cualquier zona, avisando de que su bono principal solo aplica en Hyjal/Barrow Deeps.
+
+Los pesos y la política (`requireFlask`, detección de buffs) se editan en `/addon` → **Política de prioridad**; el addon los recibe dentro del código de raid. La sincronización entre oficiales usa mensajes de addon por `RAID`/`PARTY`/`GUILD` con el host autoritativo.
+
 ## Deploy en Vercel
 1. Subir el repo a GitHub e importarlo en Vercel (sin cambiar el comando de build: `npm run build`).
 2. En Vercel → **Storage / Marketplace → Upstash Redis (Vercel KV)** → *Create & Connect* (inyecta `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `KV_REST_API_READ_ONLY_TOKEN`, etc.; la app usa la URL y el token de lectura/escritura `KV_REST_API_TOKEN`).
@@ -74,4 +96,5 @@ El plan free de Vercel KV / Upstash solo ofrece **REST (HTTPS)**; DBeaver y `red
 ## Notas
 - `data/items.index.json` está incluido en el repo para que el build no necesite descargar nada; `data/db.json` (fuente completa de WowSims) está en `.gitignore`. Para regenerar el índice tras un parche: descargar `assets/database/db.json` del repo `wowsims/forever` a `data/db.json` y ejecutar `npm run build:index`.
 - La puntuación de mejora es una heurística configurable, no una simulación DPS. El BiS marcado por WowSims tiene prioridad máxima.
-- Los nombres de objeto vienen en inglés (base de datos de WowSims Forever); la búsqueda admite nombre parcial o ID numérico.
+- Los nombres de objeto vienen en inglés (base de datos de WowSims Forever); la búsqueda admite nombre parcial o ID numérico. El addon muestra el nombre localizado del cliente si lo tiene cacheado y, si no, el nombre en inglés del payload.
+- Los datos de sesión (asistencia, actitud, premios) están solo en la API de council; no se exponen públicamente.

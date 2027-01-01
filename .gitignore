@@ -16,3 +16,8 @@ data/db.json
 data/roster.local.json
 data/config.local.json
 data/items.es.local.json
+data/sessions.local.json
+
+# IDE / build caches
+.idea/
+tsconfig.tsbuildinfo

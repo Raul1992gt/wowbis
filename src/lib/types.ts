@@ -113,6 +113,127 @@ export interface WeightsConfig {
 
 export interface AppConfig {
   specWeights: WeightsConfig;
+  addonPolicy?: AddonPolicy;
+}
+
+// ---------------------------------------------------------------------------
+// Addon WoWBis: política de prioridad, consumibles y sesiones de raid
+// ---------------------------------------------------------------------------
+
+export type AddonRole = "tank" | "heal" | "melee" | "ranged";
+
+export interface ConsumableDef {
+  key: string;
+  kind: "flask" | "elixir";
+  itemId?: number | null;
+  recipeItemId?: number;
+  spellId?: number;
+  name: string;
+  auraIds: number[];
+  /** Nombres del aura por locale del cliente (enUS, esES...). */
+  auraNames: Record<string, string>;
+  roles: AddonRole[];
+  bonusZonesOnly: boolean;
+  confirmed: boolean;
+  notes?: string;
+}
+
+export interface AddonWeights {
+  /** Puntuación base de un BiS que le falta al miembro. */
+  bis: number;
+  /** Multiplicador de deltaPct (mejora relativa). */
+  deltaPct: number;
+  /** Tope de deltaPct que puntúa (el resto no suma más). */
+  deltaPctCap: number;
+  /** Bonus por progreso de BiS restante (1 - progreso). */
+  progress: number;
+  /** Penalización por cada objeto recibido esta sesión. */
+  sessionPerItem: number;
+  /** Penalización por el valor de lo ya recibido esta sesión. */
+  sessionValue: number;
+  /** Diferencia máxima de puntuación primaria para considerarla empate. */
+  tieEpsilon: number;
+  flaskBonus: number;
+  flaskMissingPenalty: number;
+  elixirBonus: number;
+  attendanceBonus: number;
+  punctualityBonus: number;
+  attitudeBonus: number;
+}
+
+export interface AddonPolicy {
+  weights: AddonWeights;
+  /** Excluir del reparto a quien no tenga frasco confirmado. */
+  requireFlask: boolean;
+  /** Los frascos naturales cuentan como frasco en cualquier zona. */
+  countNaturalFlasksAnywhere: boolean;
+  /** Autodetección de buffs al pulsar «Escanear». */
+  detectBuffs: boolean;
+}
+
+export type Punctuality = "on_time" | "late" | "absent" | "unknown";
+
+export interface RaidSessionParticipant {
+  memberId: string;
+  present?: boolean;
+  punctuality?: Punctuality;
+  /** true = frasco detectado/confirmado, false = confirmado sin frasco, null = sin datos. */
+  flask?: boolean | null;
+  /** Claves de elixires activos (elixir-phalanx, etc.). */
+  elixirs?: string[];
+  /** -1, 0 o 1 (desempate). */
+  attitude?: number;
+  note?: string;
+}
+
+export type AwardKind = "main" | "offspec" | "free" | "de" | "bank" | "unassigned";
+
+export interface RaidSessionAward {
+  id: string;
+  itemId: number;
+  memberId?: string | null;
+  bossKey?: string;
+  kind: AwardKind;
+  /** Valor de equidad consumido (1 = BiS, 0..1 = mejora relativa). */
+  value?: number;
+  at?: string;
+  by?: string;
+  note?: string;
+}
+
+export interface RaidSession {
+  id: string;
+  createdAt: string;
+  importedAt?: string;
+  zoneId?: number;
+  zoneName?: string;
+  groupId?: string;
+  groupName?: string;
+  host?: string;
+  lootMode?: "ml" | "group";
+  startedAt?: string;
+  endedAt?: string;
+  participants: RaidSessionParticipant[];
+  awards: RaidSessionAward[];
+  notes?: string;
+  source?: string;
+  exportedAt?: string;
+}
+
+export interface RaidSessionSummary {
+  id: string;
+  createdAt: string;
+  importedAt?: string;
+  zoneId?: number;
+  zoneName?: string;
+  groupId?: string;
+  groupName?: string;
+  host?: string;
+  lootMode?: "ml" | "group";
+  participantCount: number;
+  presentCount: number;
+  awardCount: number;
+  mainAwardCount: number;
 }
 
 export interface ItemDrop {

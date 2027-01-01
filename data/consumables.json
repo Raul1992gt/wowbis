@@ -1,0 +1,179 @@
+{
+  "updatedAt": "2027-01-01",
+  "note": "Frascos y elixires usados por el addon para comprobar preparación y desempatar. Los auraIds vacíos se rellenan con la sonda del addon (/wb probe) o con datos del cliente; mientras tanto se compara por auraNames y siempre queda el checkbox manual.",
+  "items": [
+    {
+      "key": "flask-titans",
+      "kind": "flask",
+      "itemId": 13510,
+      "name": "Flask of the Titans",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of the Titans", "esES": "Frasco de los Titanes" },
+      "roles": ["tank", "melee"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    },
+    {
+      "key": "flask-distilled-wisdom",
+      "kind": "flask",
+      "itemId": 13511,
+      "name": "Flask of Distilled Wisdom",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of Distilled Wisdom", "esES": "Frasco de Sabiduría Destilada" },
+      "roles": ["heal"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    },
+    {
+      "key": "flask-supreme-power",
+      "kind": "flask",
+      "itemId": 13512,
+      "name": "Flask of Supreme Power",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of Supreme Power", "esES": "Frasco de Poder Supremo" },
+      "roles": ["ranged", "melee"],
+      "bonusZonesOnly": false,
+      "confirmed": true,
+      "notes": "Lanzadores de hechizos y Paladín Reprensión"
+    },
+    {
+      "key": "flask-chromatic-resistance",
+      "kind": "flask",
+      "itemId": 13513,
+      "name": "Flask of Chromatic Resistance",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of Chromatic Resistance", "esES": "Frasco de Resistencia Cromática" },
+      "roles": ["tank"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    },
+    {
+      "key": "flask-petrification",
+      "kind": "flask",
+      "itemId": 13506,
+      "name": "Flask of Petrification",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of Petrification", "esES": "Frasco de Petrificación" },
+      "roles": ["tank"],
+      "bonusZonesOnly": false,
+      "confirmed": true,
+      "notes": "Utilidad situacional"
+    },
+    {
+      "key": "flask-natural-aggression",
+      "kind": "flask",
+      "itemId": 274274,
+      "name": "Flask of Natural Aggression",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of Natural Aggression" },
+      "roles": ["heal", "ranged", "melee"],
+      "bonusZonesOnly": true,
+      "confirmed": true,
+      "notes": "+30 aguante en cualquier zona; +2% crítico en Hyjal/Barrow Deeps"
+    },
+    {
+      "key": "flask-natural-precision",
+      "kind": "flask",
+      "itemId": 274275,
+      "name": "Flask of Natural Precision",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of Natural Precision" },
+      "roles": ["melee"],
+      "bonusZonesOnly": true,
+      "confirmed": true,
+      "notes": "+30 aguante en cualquier zona; -2% esquiva/parada en Hyjal/Barrow Deeps"
+    },
+    {
+      "key": "flask-natural-swiftness",
+      "kind": "flask",
+      "itemId": 274276,
+      "name": "Flask of Natural Swiftness",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of Natural Swiftness" },
+      "roles": ["heal", "ranged", "melee"],
+      "bonusZonesOnly": true,
+      "confirmed": true,
+      "notes": "+30 aguante en cualquier zona; +2% celeridad en Hyjal/Barrow Deeps"
+    },
+    {
+      "key": "flask-natural-accuracy",
+      "kind": "flask",
+      "itemId": null,
+      "recipeItemId": 274277,
+      "spellId": 1293743,
+      "name": "Flask of Natural Accuracy",
+      "auraIds": [],
+      "auraNames": { "enUS": "Flask of Natural Accuracy" },
+      "roles": ["ranged"],
+      "bonusZonesOnly": true,
+      "confirmed": false,
+      "notes": "Item ID sin confirmar (274277 es la receta); detectar por aura/hechizo 1293743 o manual"
+    },
+    {
+      "key": "elixir-phalanx",
+      "kind": "elixir",
+      "itemId": 250329,
+      "name": "Elixir of the Phalanx",
+      "auraIds": [],
+      "auraNames": { "enUS": "Elixir of the Phalanx" },
+      "roles": ["tank"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    },
+    {
+      "key": "elixir-greater-cleric",
+      "kind": "elixir",
+      "itemId": 250333,
+      "name": "Greater Cleric's Elixir",
+      "auraIds": [],
+      "auraNames": { "enUS": "Greater Cleric's Elixir" },
+      "roles": ["heal"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    },
+    {
+      "key": "elixir-greater-mageblood",
+      "kind": "elixir",
+      "itemId": 250341,
+      "name": "Greater Mageblood Elixir",
+      "auraIds": [],
+      "auraNames": { "enUS": "Greater Mageblood Elixir" },
+      "roles": ["heal", "ranged"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    },
+    {
+      "key": "elixir-grizzly",
+      "kind": "elixir",
+      "itemId": 250351,
+      "name": "Elixir of the Grizzly",
+      "auraIds": [],
+      "auraNames": { "enUS": "Elixir of the Grizzly" },
+      "roles": ["melee"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    },
+    {
+      "key": "elixir-mongoose",
+      "kind": "elixir",
+      "itemId": 13452,
+      "name": "Elixir of the Mongoose",
+      "auraIds": [],
+      "auraNames": { "enUS": "Elixir of the Mongoose", "esES": "Elixir de la Mangosta" },
+      "roles": ["melee", "tank", "ranged"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    },
+    {
+      "key": "elixir-greater-arcane",
+      "kind": "elixir",
+      "itemId": 13454,
+      "name": "Greater Arcane Elixir",
+      "auraIds": [],
+      "auraNames": { "enUS": "Greater Arcane Elixir", "esES": "Elixir Arcano Superior" },
+      "roles": ["ranged"],
+      "bonusZonesOnly": false,
+      "confirmed": true
+    }
+  ]
+}
