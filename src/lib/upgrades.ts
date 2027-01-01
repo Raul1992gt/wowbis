@@ -1,3 +1,4 @@
+import { isBisOwned } from "./equipment-history";
 import { canEquip, canUseItemInSlot, defaultWeightsForSpec, getSpecLabel, scoreItem } from "./game-data";
 import { evaluateLoot } from "./loot";
 import { getAllItems, getItemById, withTranslations } from "./items";
@@ -94,14 +95,16 @@ export function buildMemberUpgrades(
   // BiS que le faltan (el BiS de WowSims manda).
   let totalBis = 0;
   let ownedBis = 0;
+  let ownedNotEquipped = 0;
   const missingBis: MemberMissingBis[] = [];
   for (const slot of SLOTS) {
     const bisEq = member.bis[slot];
     const curEq = member.current[slot];
     if (!bisEq) continue;
     totalBis++;
-    if (curEq?.id === bisEq.id) {
+    if (isBisOwned(member, bisEq.id)) {
       ownedBis++;
+      if (curEq?.id !== bisEq.id) ownedNotEquipped++;
       continue;
     }
     const bisRaw = getItemById(bisEq.id);
@@ -209,6 +212,7 @@ export function buildMemberUpgrades(
       owned: ownedBis,
       total: totalBis,
       pct: totalBis > 0 ? Math.round((ownedBis / totalBis) * 100) : 0,
+      ownedNotEquipped,
     },
     missingBis,
     upgrades,

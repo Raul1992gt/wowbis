@@ -86,6 +86,8 @@ export interface Member {
   currentSource: "armory" | "manual" | "none";
   currentUpdatedAt?: string;
   received: string[]; // ids de item recibidos
+  /** IDs de objetos que alguna vez se han visto equipados en este personaje. */
+  equippedHistory?: string[];
   notes?: string;
 }
 
@@ -164,7 +166,7 @@ export interface LootIndexFile {
   zones: LootZoneIndex[];
 }
 
-export type LootCandidateStatus = "bis" | "upgrade" | "equal" | "downgrade" | "equipped" | "unusable";
+export type LootCandidateStatus = "bis" | "upgrade" | "equal" | "downgrade" | "owned" | "equipped" | "unusable";
 
 export interface RaidLootCandidateSummary {
   memberId: string;
@@ -233,7 +235,7 @@ export interface MemberUpgradesResponse {
     specLabel: string;
     notes?: string;
   };
-  progress: { owned: number; total: number; pct: number };
+  progress: { owned: number; total: number; pct: number; ownedNotEquipped?: number };
   missingBis: MemberMissingBis[];
   upgrades: MemberUpgradeOption[];
   generatedAt: string;

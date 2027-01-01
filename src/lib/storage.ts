@@ -3,6 +3,7 @@ import path from "node:path";
 import { Redis } from "@upstash/redis";
 import type { AppConfig, RosterState, WeightsConfig } from "./types";
 import { CLASSES, defaultWeightsForSpec } from "./game-data";
+import { mergeEquippedHistory } from "./equipment-history";
 import type { ClassKey } from "./types";
 import baseItemEs from "../../data/items.es.json";
 
@@ -27,7 +28,11 @@ export function emptyRoster(): RosterState {
 }
 
 function normalizeRoster(state: RosterState): RosterState {
-  const members = Array.isArray(state.members) ? state.members : [];
+  const members = (Array.isArray(state.members) ? state.members : []).map((m) => ({
+    ...m,
+    received: [...new Set((Array.isArray(m.received) ? m.received : []).map(String))],
+    equippedHistory: mergeEquippedHistory(m.equippedHistory, m.current),
+  }));
   const validIds = new Set(members.map((m) => m.id));
   const groups = (Array.isArray(state.groups) ? state.groups : [])
     .map((g) => ({

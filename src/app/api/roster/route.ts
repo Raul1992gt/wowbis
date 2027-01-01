@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isCouncil } from "@/lib/auth";
+import { mergeEquippedHistory } from "@/lib/equipment-history";
 import { getRoster, saveRoster } from "@/lib/storage";
 import type { Member, RaidGroup, RosterState } from "@/lib/types";
 
@@ -104,6 +105,7 @@ export async function POST(request: Request) {
       if (idx < 0) return NextResponse.json({ error: "Miembro no encontrado" }, { status: 404 });
       members[idx] = {
         ...members[idx],
+        equippedHistory: mergeEquippedHistory(members[idx].equippedHistory, members[idx].current, slots),
         current: slots,
         currentSource: source,
         currentUpdatedAt: new Date().toISOString(),
@@ -117,8 +119,23 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Faltan campos obligatorios del miembro" }, { status: 400 });
       }
       const idx = members.findIndex((m) => m.id === member.id);
-      if (idx >= 0) members[idx] = { ...members[idx], ...member };
-      else members.push(member);
+      if (idx >= 0) {
+        const existing = members[idx];
+        members[idx] = {
+          ...existing,
+          ...member,
+          equippedHistory: mergeEquippedHistory(
+            [...(existing.equippedHistory || []), ...(member.equippedHistory || [])],
+            existing.current,
+            member.current
+          ),
+        };
+      } else {
+        members.push({
+          ...member,
+          equippedHistory: mergeEquippedHistory(member.equippedHistory, member.current),
+        });
+      }
       return NextResponse.json(await saveRoster({ ...roster, members }));
     }
 

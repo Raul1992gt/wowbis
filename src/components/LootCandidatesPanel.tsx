@@ -13,6 +13,7 @@ const STATUS_META: Record<Candidate["status"], { label: string; cls: string }> =
   upgrade: { label: "Mejora", cls: "bg-emerald-600/25 text-emerald-200 border-emerald-500/50" },
   equal: { label: "Igual", cls: "bg-slate-700/50 text-slate-300 border-slate-600" },
   downgrade: { label: "Baja", cls: "bg-red-600/20 text-red-300 border-red-500/40" },
+  owned: { label: "BiS obtenido", cls: "bg-teal-600/20 text-teal-200 border-teal-500/40" },
   equipped: { label: "Ya lo lleva", cls: "bg-sky-600/20 text-sky-200 border-sky-500/40" },
   unusable: { label: "No usable", cls: "bg-slate-800 text-slate-500 border-slate-700" },
 };
@@ -145,8 +146,16 @@ export default function LootCandidatesPanel({
                     </td>
                     <td className="py-2.5 pr-3">
                       <span className={`inline-flex rounded border px-2 py-0.5 text-xs font-medium ${meta.cls}`}>
-                        {meta.label}{c.isBis && c.status !== "bis" ? " · en BiS" : ""}
+                        {meta.label}{c.isBis && c.status !== "bis" && c.status !== "owned" ? " · en BiS" : ""}
                       </span>
+                      {c.status === "owned" && c.previouslyEquipped && (
+                        <span
+                          className="ml-1 rounded border border-teal-600/40 px-1.5 py-0.5 text-[10px] text-teal-300"
+                          title="Se ha visto equipado en la Armory anteriormente"
+                        >
+                          visto equipado antes
+                        </span>
+                      )}
                       {c.received && (
                         <span className="ml-1 rounded border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-400">
                           recibido

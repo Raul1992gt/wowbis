@@ -1,3 +1,4 @@
+import { hasHistoricallyEquipped } from "./equipment-history";
 import {
   canEquip,
   canUseItemInSlot,
@@ -9,7 +10,7 @@ import {
 import { getItemById } from "./items";
 import type { AppConfig, ItemIndexEntry, Member, Slot } from "./types";
 
-export type CandidateStatus = "bis" | "upgrade" | "equal" | "downgrade" | "equipped" | "unusable";
+export type CandidateStatus = "bis" | "upgrade" | "equal" | "downgrade" | "owned" | "equipped" | "unusable";
 
 export interface Candidate {
   memberId: string;
@@ -24,6 +25,8 @@ export interface Candidate {
   isBis: boolean;
   bisSlot?: Slot;
   alreadyEquipped: boolean;
+  /** Se ha visto equipado antes (aunque ahora no lo lleve puesto). */
+  previouslyEquipped: boolean;
   received: boolean;
   currentSlot: Slot;
   currentItem?: ItemIndexEntry;
@@ -77,6 +80,8 @@ export function evaluateLoot(itemId: number, roster: Member[], config: AppConfig
     const weights = weightsFor(member, config);
     const newScore = scoreItem(item, weights);
     const spec = getSpec(member);
+    const received = (member.received || []).some((id) => String(id) === String(itemId));
+    const previouslyEquipped = hasHistoricallyEquipped(member, itemId);
     const base = {
       memberId: member.id,
       name: member.name,
@@ -89,7 +94,8 @@ export function evaluateLoot(itemId: number, roster: Member[], config: AppConfig
       isBis,
       bisSlot,
       alreadyEquipped: false,
-      received: member.received.includes(String(itemId)),
+      previouslyEquipped,
+      received,
     };
 
     if (!usable.ok) {
@@ -145,6 +151,7 @@ export function evaluateLoot(itemId: number, roster: Member[], config: AppConfig
 
     let status: CandidateStatus;
     if (alreadyEquipped) status = "equipped";
+    else if (isBis && (previouslyEquipped || received)) status = "owned";
     else if (isBis) status = "bis";
     else if (delta > 0.5) status = "upgrade";
     else if (delta >= -0.5) status = "equal";
@@ -171,8 +178,9 @@ export function evaluateLoot(itemId: number, roster: Member[], config: AppConfig
     upgrade: 1,
     equal: 2,
     downgrade: 3,
-    equipped: 4,
-    unusable: 5,
+    owned: 4,
+    equipped: 5,
+    unusable: 6,
   };
   candidates.sort((a, b) => {
     if (a.received !== b.received) return a.received ? 1 : -1;

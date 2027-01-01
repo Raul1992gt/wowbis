@@ -184,6 +184,12 @@ export default function MejorasPage() {
                     style={{ width: `${data.progress.pct}%` }}
                   />
                 </div>
+                {Boolean(data.progress.ownedNotEquipped) && (
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Incluye {data.progress.ownedNotEquipped} BiS vistos equipados antes o marcados como recibidos
+                    que no llevas puestos ahora.
+                  </p>
+                )}
               </div>
             </div>
           </div>

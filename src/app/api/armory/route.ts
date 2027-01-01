@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchArmoryEquipment } from "@/lib/armory";
 import { isCouncil } from "@/lib/auth";
+import { mergeEquippedHistory } from "@/lib/equipment-history";
 import { getRoster, saveItemNameTranslations, saveRoster } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,13 @@ export async function POST(request: Request) {
       const roster = await getRoster();
       const members = roster.members.map((m) =>
         m.id === body.memberId
-          ? { ...m, current: result.slots, currentSource: "armory" as const, currentUpdatedAt: new Date().toISOString() }
+          ? {
+              ...m,
+              equippedHistory: mergeEquippedHistory(m.equippedHistory, m.current, result.slots),
+              current: result.slots,
+              currentSource: "armory" as const,
+              currentUpdatedAt: new Date().toISOString(),
+            }
           : m,
       );
       await saveRoster({ ...roster, members });

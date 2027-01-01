@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useCouncil } from "@/components/CouncilProvider";
 import { MemberEquipment, useItemMap } from "@/components/MemberEquipment";
+import { mergeEquippedHistory } from "@/lib/equipment-history";
 import { CLASSES, getSpecLabel, STAT_NAMES } from "@/lib/game-data";
 import { parseWowSimsExport } from "@/lib/wowsims";
 import { SLOT_LABELS, type ClassKey, type Member, type RaidGroup, type RosterState, type Slot } from "@/lib/types";
@@ -236,13 +237,20 @@ export default function RosterPage() {
         const norm = cand.charName.trim().toLowerCase();
         const idx = merged.findIndex((m) => m.id === cand.id || m.charName.trim().toLowerCase() === norm);
         if (idx >= 0) {
+          const prev = merged[idx];
+          const nextCurrent = cand.current && Object.keys(cand.current).length ? cand.current : prev.current;
           merged[idx] = {
-            ...merged[idx],
+            ...prev,
             ...cand,
-            id: merged[idx].id,
-            bis: cand.bis && Object.keys(cand.bis).length ? cand.bis : merged[idx].bis,
-            current: cand.current && Object.keys(cand.current).length ? cand.current : merged[idx].current,
-            received: cand.received || merged[idx].received || [],
+            id: prev.id,
+            bis: cand.bis && Object.keys(cand.bis).length ? cand.bis : prev.bis,
+            current: nextCurrent,
+            received: cand.received || prev.received || [],
+            equippedHistory: mergeEquippedHistory(
+              [...(prev.equippedHistory || []), ...(cand.equippedHistory || [])],
+              prev.current,
+              nextCurrent
+            ),
           };
           updated++;
         } else {
@@ -258,6 +266,7 @@ export default function RosterPage() {
             currentSource: cand.currentSource || "none",
             currentUpdatedAt: cand.currentUpdatedAt,
             received: cand.received || [],
+            equippedHistory: mergeEquippedHistory(cand.equippedHistory, cand.current),
             notes: cand.notes,
           });
           added++;

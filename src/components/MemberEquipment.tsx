@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type MouseEvent } from "react";
 import ItemTooltip, { ItemIcon, type TooltipState } from "./ItemTooltip";
+import { hasHistoricallyEquipped } from "@/lib/equipment-history";
 import { QUALITY_COLORS } from "@/lib/game-data";
 import { SLOTS, SLOT_LABELS, type ItemIndexEntry, type Member, type Slot } from "@/lib/types";
 import { useLanguage } from "./LanguageProvider";
@@ -96,6 +97,11 @@ export function MemberEquipment({
               const cur = curId ? getItemById(curId) : undefined;
               const bis = bisId ? getItemById(bisId) : undefined;
               const missing = Boolean(bisId && curId !== bisId);
+              const seenBefore = Boolean(bisId && hasHistoricallyEquipped(member, bisId));
+              const receivedBefore = Boolean(
+                bisId && (member.received || []).some((x) => String(x) === String(bisId))
+              );
+              const ownedBefore = missing && (seenBefore || receivedBefore);
               return (
                 <tr key={slot}>
                   <td className="py-1.5 pr-3 text-slate-500">{SLOT_LABELS[slot]}</td>
@@ -139,7 +145,18 @@ export function MemberEquipment({
                       <span className="text-slate-600">—</span>
                     )}
                     {missing && (
-                      <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">Falta</span>
+                      ownedBefore ? (
+                        <span
+                          className="ml-2 rounded border border-teal-500/40 bg-teal-500/10 px-1.5 py-0.5 text-[10px] text-teal-300"
+                          title={seenBefore
+                            ? "Obtenido: se ha visto equipado anteriormente (ahora no lo lleva)"
+                            : "Marcado como recibido (ahora no lo lleva)"}
+                        >
+                          {seenBefore ? "Obtenido antes" : "Recibido"}
+                        </span>
+                      ) : (
+                        <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">Falta</span>
+                      )
                     )}
                   </td>
                 </tr>
