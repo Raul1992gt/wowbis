@@ -1,4 +1,4 @@
-import { isBisOwned } from "./equipment-history";
+import { hasHistoricallyEquipped } from "./equipment-history";
 import { canEquip, canUseItemInSlot, defaultWeightsForSpec, getSpecLabel, scoreItem } from "./game-data";
 import { evaluateLoot } from "./loot";
 import { getAllItems, getItemById, withTranslations } from "./items";
@@ -7,6 +7,7 @@ import {
   type AppConfig,
   type ItemIndexEntry,
   type Member,
+  type MemberBisRow,
   type MemberMissingBis,
   type MemberUpgradeOption,
   type MemberUpgradesResponse,
@@ -96,27 +97,55 @@ export function buildMemberUpgrades(
   let totalBis = 0;
   let ownedBis = 0;
   let ownedNotEquipped = 0;
+  const bisSlots: MemberBisRow[] = [];
   const missingBis: MemberMissingBis[] = [];
   for (const slot of SLOTS) {
     const bisEq = member.bis[slot];
     const curEq = member.current[slot];
-    if (!bisEq) continue;
-    totalBis++;
-    if (isBisOwned(member, bisEq.id)) {
-      ownedBis++;
-      if (curEq?.id !== bisEq.id) ownedNotEquipped++;
+    const curRaw = curEq ? getItemById(curEq.id) : undefined;
+    if (!bisEq) {
+      bisSlots.push({
+        slot,
+        ...(curEq ? { currentId: curEq.id } : {}),
+        ...(curRaw ? { current: withTranslations(curRaw, translations) } : {}),
+        status: "unset",
+        contestedBy: 0,
+      });
       continue;
     }
+    totalBis++;
     const bisRaw = getItemById(bisEq.id);
-    const curRaw = curEq ? getItemById(curEq.id) : undefined;
+    const status: MemberBisRow["status"] =
+      curEq?.id === bisEq.id
+        ? "equipped"
+        : hasHistoricallyEquipped(member, bisEq.id)
+          ? "history"
+          : receivedSet.has(String(bisEq.id))
+            ? "received"
+            : "missing";
+    const contestedBy = otherBisCount(bisEq.id);
+    bisSlots.push({
+      slot,
+      bisId: bisEq.id,
+      ...(bisRaw ? { bis: withTranslations(bisRaw, translations) } : {}),
+      ...(curEq ? { currentId: curEq.id } : {}),
+      ...(curRaw ? { current: withTranslations(curRaw, translations) } : {}),
+      status,
+      contestedBy,
+    });
+    if (status !== "missing") {
+      ownedBis++;
+      if (status !== "equipped") ownedNotEquipped++;
+      continue;
+    }
     missingBis.push({
       slot,
       bisId: bisEq.id,
       ...(bisRaw ? { bis: withTranslations(bisRaw, translations) } : {}),
       ...(curEq ? { currentId: curEq.id } : {}),
       ...(curRaw ? { current: withTranslations(curRaw, translations) } : {}),
-      received: receivedSet.has(String(bisEq.id)),
-      contestedBy: otherBisCount(bisEq.id),
+      received: false,
+      contestedBy,
     });
   }
 
@@ -214,6 +243,7 @@ export function buildMemberUpgrades(
       pct: totalBis > 0 ? Math.round((ownedBis / totalBis) * 100) : 0,
       ownedNotEquipped,
     },
+    bisSlots,
     missingBis,
     upgrades,
     generatedAt: new Date().toISOString(),

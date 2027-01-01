@@ -2,16 +2,61 @@
 
 import Link from "next/link";
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCouncil } from "@/components/CouncilProvider";
 import ItemTooltip, { ItemIcon, type TooltipState } from "@/components/ItemTooltip";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getSpecLabel, QUALITY_COLORS } from "@/lib/game-data";
+import { notifyRosterUpdated, subscribeRosterUpdated } from "@/lib/client-sync";
 import { slugifyName } from "@/lib/slug";
 import {
   SLOT_LABELS,
   type ItemIndexEntry,
   type Member,
+  type MemberBisStatus,
   type MemberUpgradesResponse,
 } from "@/lib/types";
+
+function BisStatusBadge({ status }: { status: MemberBisStatus }) {
+  if (status === "equipped") {
+    return (
+      <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300">
+        Equipado
+      </span>
+    );
+  }
+  if (status === "history") {
+    return (
+      <span
+        className="rounded border border-teal-500/40 bg-teal-500/10 px-1.5 py-0.5 text-[10px] text-teal-300"
+        title="Se ha visto equipado anteriormente (ahora no lo lleva)"
+      >
+        Obtenido antes
+      </span>
+    );
+  }
+  if (status === "received") {
+    return (
+      <span
+        className="rounded border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-400"
+        title="Marcado como recibido (ahora no lo lleva)"
+      >
+        Recibido
+      </span>
+    );
+  }
+  if (status === "unset") {
+    return (
+      <span className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-500">
+        Sin BiS
+      </span>
+    );
+  }
+  return (
+    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+      Falta
+    </span>
+  );
+}
 
 function ItemLabel({
   item,
@@ -44,9 +89,12 @@ export default function MejorasPage() {
   const [selectedId, setSelectedId] = useState("");
   const [data, setData] = useState<MemberUpgradesResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState(false);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+  const { council } = useCouncil();
 
   function openTooltip(e: ReactMouseEvent<HTMLElement>, item: ItemIndexEntry, label?: string) {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -74,6 +122,15 @@ export default function MejorasPage() {
         setSelectedId((found || list[0]).id);
       })
       .catch(() => setError("No se pudo cargar el roster"));
+  }, []);
+
+  useEffect(() => {
+    return subscribeRosterUpdated(() => {
+      fetch("/api/roster")
+        .then((r) => r.json())
+        .then((d) => setMembers((d.members || []) as Member[]))
+        .catch(() => {});
+    });
   }, []);
 
   useEffect(() => {
@@ -119,6 +176,33 @@ export default function MejorasPage() {
     }
   }
 
+  const selectedMember = members.find((m) => m.id === selectedId);
+
+  async function refreshArmory() {
+    if (!selectedMember) return;
+    setRefreshing(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch("/api/armory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ charName: selectedMember.charName, memberId: selectedMember.id, region: "eu" }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Error de Armory");
+      notifyRosterUpdated();
+      const rosterRes = await fetch("/api/roster");
+      const rosterData = await rosterRes.json();
+      setMembers((rosterData.members || []) as Member[]);
+      setNotice(`Armory actualizada para ${selectedMember.charName}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -141,6 +225,15 @@ export default function MejorasPage() {
               </option>
             ))}
           </select>
+          {council && selectedMember && (
+            <button
+              className="btn btn-secondary text-xs"
+              onClick={refreshArmory}
+              disabled={refreshing || loading}
+            >
+              {refreshing ? "Consultando Armory..." : "Refrescar Armory"}
+            </button>
+          )}
           <button className="btn btn-secondary text-xs" onClick={copyLink} disabled={!data}>
             {copied ? "¡Enlace copiado!" : "Copiar enlace"}
           </button>
@@ -148,6 +241,7 @@ export default function MejorasPage() {
       </div>
 
       {error && <p className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
+      {notice && <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-300">{notice}</p>}
 
       {loading && <p className="text-sm text-amber-300">Calculando mejoras...</p>}
 
@@ -195,13 +289,21 @@ export default function MejorasPage() {
           </div>
 
           <div className="card p-5">
-            <h2 className="mb-3 font-semibold text-slate-200">
-              BiS que te faltan ({data.missingBis.length})
-            </h2>
-            {data.missingBis.length === 0 ? (
-              <p className="text-sm text-emerald-400">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-semibold text-slate-200">
+                BiS por slot ({data.bisSlots.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Faltan {data.missingBis.length} · obtenidos {data.progress.owned}/{data.progress.total}
+              </p>
+            </div>
+            {data.missingBis.length === 0 && (
+              <p className="mb-3 text-sm text-emerald-400">
                 ¡BiS completo! No te falta ningún objeto del BiS de WowSims.
               </p>
+            )}
+            {data.bisSlots.length === 0 ? (
+              <p className="text-sm text-slate-500">Este miembro no tiene BiS de WowSims definido.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
@@ -216,8 +318,8 @@ export default function MejorasPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {data.missingBis.map((row) => (
-                      <tr key={row.slot} className={row.received ? "opacity-60" : ""}>
+                    {data.bisSlots.map((row) => (
+                      <tr key={row.slot} className={row.status === "missing" ? "" : "opacity-75"}>
                         <td className="py-2.5 pr-3 text-xs text-slate-500">{SLOT_LABELS[row.slot]}</td>
                         <td className="py-2.5 pr-3">
                           {row.current ? (
@@ -231,20 +333,14 @@ export default function MejorasPage() {
                         <td className="py-2.5 pr-3">
                           {row.bis ? (
                             <ItemLabel item={row.bis} label="BiS (WowSims)" onOpen={openTooltip} />
-                          ) : (
+                          ) : row.bisId ? (
                             <span className="text-xs text-slate-500">Objeto #{row.bisId}</span>
+                          ) : (
+                            <span className="text-xs text-slate-500">Sin BiS definido</span>
                           )}
                         </td>
                         <td className="py-2.5 pr-3">
-                          {row.received ? (
-                            <span className="rounded border border-slate-600 px-1.5 py-0.5 text-[10px] text-slate-400">
-                              Recibido
-                            </span>
-                          ) : (
-                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
-                              Falta
-                            </span>
-                          )}
+                          <BisStatusBadge status={row.status} />
                         </td>
                         <td className="py-2.5 pr-3 text-xs text-slate-400">
                           {row.contestedBy > 0 ? `${row.contestedBy} más` : "—"}

@@ -215,6 +215,18 @@ export interface MemberUpgradeOption {
   contestedBy: number;
 }
 
+export type MemberBisStatus = "missing" | "equipped" | "history" | "received" | "unset";
+
+export interface MemberBisRow {
+  slot: Slot;
+  bisId?: number;
+  bis?: ItemIndexEntry;
+  currentId?: number;
+  current?: ItemIndexEntry;
+  status: MemberBisStatus;
+  contestedBy: number;
+}
+
 export interface MemberMissingBis {
   slot: Slot;
   bisId?: number;
@@ -236,6 +248,8 @@ export interface MemberUpgradesResponse {
     notes?: string;
   };
   progress: { owned: number; total: number; pct: number; ownedNotEquipped?: number };
+  /** Todos los slots con su BiS, o sin BiS definido, para mostrar el estado completo. */
+  bisSlots: MemberBisRow[];
   missingBis: MemberMissingBis[];
   upgrades: MemberUpgradeOption[];
   generatedAt: string;

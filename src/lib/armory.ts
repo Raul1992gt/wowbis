@@ -63,7 +63,7 @@ export async function fetchArmoryEquipment(charName: string, region: "eu" = "eu"
   const url = `https://${region}.api.blizzard.com/profile/wow/character/${encodeURIComponent(slug)}/equipment?namespace=profile-forever-${region}&locale=es_ES`;
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
-    next: { revalidate: 600 },
+    cache: "no-store",
   });
   if (!res.ok) {
     if (res.status === 404) {

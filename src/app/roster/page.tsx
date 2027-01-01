@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useCouncil } from "@/components/CouncilProvider";
 import { MemberEquipment, useItemMap } from "@/components/MemberEquipment";
+import { notifyRosterUpdated, subscribeRosterUpdated } from "@/lib/client-sync";
 import { mergeEquippedHistory } from "@/lib/equipment-history";
 import { CLASSES, getSpecLabel, STAT_NAMES } from "@/lib/game-data";
 import { parseWowSimsExport } from "@/lib/wowsims";
@@ -53,6 +54,9 @@ export default function RosterPage() {
 
   useEffect(() => {
     reload().catch(() => {});
+    return subscribeRosterUpdated(() => {
+      reload().catch(() => {});
+    });
   }, []);
 
   async function saveMember() {
@@ -120,6 +124,7 @@ export default function RosterPage() {
         body: JSON.stringify({ member }),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Error al guardar");
+      notifyRosterUpdated();
       await reload();
       setForm(emptyForm());
       setEditing(false);
@@ -153,12 +158,16 @@ export default function RosterPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deleteId: id }),
     });
-    if (res.ok) reload();
+    if (res.ok) {
+      notifyRosterUpdated();
+      await reload();
+    }
   }
 
   async function refreshArmory(m: Member) {
     setBusy(`Consultando armory de ${m.charName}...`);
     setError("");
+    setNotice("");
     try {
       const res = await fetch("/api/armory", {
         method: "POST",
@@ -167,7 +176,9 @@ export default function RosterPage() {
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Error de Armory");
+      notifyRosterUpdated();
       await reload();
+      setNotice(`Armory actualizada para ${m.charName}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
     } finally {
@@ -293,6 +304,7 @@ export default function RosterPage() {
         }),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Error al importar");
+      notifyRosterUpdated();
       await reload();
       const skipped = candidates.length - added - updated;
       setNotice(`Importación completada: ${added} nuevos, ${updated} actualizados${skipped ? `, ${skipped} ignorados` : ""}.`);
