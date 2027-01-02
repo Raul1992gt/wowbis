@@ -40,7 +40,11 @@ export interface ImportResult {
   updated: boolean;
 }
 
-export async function importRaidSession(input: unknown): Promise<ImportResult> {
+export interface ImportOptions {
+  testMode?: boolean;
+}
+
+export async function importRaidSession(input: unknown, options?: ImportOptions): Promise<ImportResult> {
   let raw: unknown = input;
   if (typeof raw === "string") {
     try {
@@ -56,8 +60,17 @@ export async function importRaidSession(input: unknown): Promise<ImportResult> {
   if (obj.type && obj.type !== "session") {
     throw new Error("El código pegado no es una sesión (¿es un código de raid?)");
   }
+  const testMode = options?.testMode === true;
+  const codeIsTest = obj.test === true || obj.isTest === true;
+  if (codeIsTest && !testMode) {
+    throw new Error("Este código es de prueba; impórtalo en la página de Modo test");
+  }
+  if (testMode && !codeIsTest) {
+    throw new Error("Este código no está marcado como prueba; impórtalo en la importación normal");
+  }
 
-  const id = sanitizeId(obj.id);
+  let id = sanitizeId(obj.id);
+  if (testMode && !id.startsWith("test-")) id = `test-${id}`;
   const existing = await getSession(id);
 
   const roster = await getRoster();
@@ -143,23 +156,25 @@ export async function importRaidSession(input: unknown): Promise<ImportResult> {
   }
 
   let updatedMembers = 0;
-  const members = roster.members.map((m) => {
-    const add = receivedByMember.get(m.id);
-    if (!add || add.size === 0) return m;
-    const current = new Set([...(m.received || []).map(String)]);
-    let changed = false;
-    for (const itemId of add) {
-      if (!current.has(itemId)) {
-        current.add(itemId);
-        changed = true;
+  if (!testMode) {
+    const members = roster.members.map((m) => {
+      const add = receivedByMember.get(m.id);
+      if (!add || add.size === 0) return m;
+      const current = new Set([...(m.received || []).map(String)]);
+      let changed = false;
+      for (const itemId of add) {
+        if (!current.has(itemId)) {
+          current.add(itemId);
+          changed = true;
+        }
       }
+      if (!changed) return m;
+      updatedMembers++;
+      return { ...m, received: [...current] };
+    });
+    if (updatedMembers > 0) {
+      await saveRoster({ ...roster, members });
     }
-    if (!changed) return m;
-    updatedMembers++;
-    return { ...m, received: [...current] };
-  });
-  if (updatedMembers > 0) {
-    await saveRoster({ ...roster, members });
   }
 
   const now = new Date().toISOString();
@@ -167,6 +182,7 @@ export async function importRaidSession(input: unknown): Promise<ImportResult> {
     id,
     createdAt: asString(obj.createdAt) || now,
     importedAt: now,
+    ...(testMode ? { isTest: true } : {}),
     ...(asNumber(source.zoneId) || asNumber(obj.zoneId)
       ? { zoneId: asNumber(source.zoneId) ?? asNumber(obj.zoneId) }
       : {}),

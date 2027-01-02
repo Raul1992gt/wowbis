@@ -20,6 +20,7 @@ const STATUS_CODE: Record<string, string> = {
 export interface AddonExportPayload {
   v: number;
   kind: "raid";
+  test?: boolean;
   generatedAt: string;
   group: { id: string; name: string };
   zone: { id: number; name: string };
@@ -60,7 +61,8 @@ export function buildAddonExportPayload(
   roster: RosterState,
   config: AppConfig,
   zoneId: number,
-  groupId: string
+  groupId: string,
+  options?: { test?: boolean }
 ): { payload: AddonExportPayload; code: string } | null {
   const zone = getRaidLootZoneIndex(zoneId);
   if (!zone) return null;
@@ -135,6 +137,7 @@ export function buildAddonExportPayload(
   const payload: AddonExportPayload = {
     v: ADDON_SCHEMA_VERSION,
     kind: "raid",
+    ...(options?.test ? { test: true } : {}),
     generatedAt: new Date().toISOString(),
     group,
     zone: { id: zone.id, name: zone.name },

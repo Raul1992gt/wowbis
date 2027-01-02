@@ -218,6 +218,8 @@ export interface RaidSession {
   notes?: string;
   source?: string;
   exportedAt?: string;
+  /** Sesión de prueba: no modifica objetos recibidos del roster. */
+  isTest?: boolean;
 }
 
 export interface RaidSessionSummary {
@@ -234,6 +236,7 @@ export interface RaidSessionSummary {
   presentCount: number;
   awardCount: number;
   mainAwardCount: number;
+  isTest?: boolean;
 }
 
 export interface ItemDrop {

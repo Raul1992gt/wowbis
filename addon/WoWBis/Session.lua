@@ -7,6 +7,7 @@ W.Session = S
 local function Array(t) return W.Json.Array(t) end
 
 S.active = nil
+S.mode = "real"
 
 local function newUid(prefix)
   S.uidCounter = (S.uidCounter or 0) + 1
@@ -19,6 +20,7 @@ function S.DeriveId(payload)
   if digits == "" then
     digits = tostring(time()) .. tostring(math.random(1000, 9999))
   end
+  if payload.test then return "test-raid-" .. digits end
   return "raid-" .. digits
 end
 
@@ -59,10 +61,38 @@ function S.CreateFromPayload(payload)
     queue = {},
     currentItemId = nil,
     archived = false,
+    isTest = payload.test == true or nil,
+    testDropCursor = 0,
+    pendingAccess = {},
   }
+  -- Prellenar los destinatarios con la última configuración guardada.
+  local saved = WoWBisDB and WoWBisDB.settings and WoWBisDB.settings.syncTarget
+  if type(saved) == "table" then
+    local names = {}
+    for _, n in ipairs(saved.names or {}) do
+      if type(n) == "string" and n ~= "" then names[#names + 1] = n end
+    end
+    session.syncTarget = { mode = saved.mode or "channel", names = names }
+  end
   -- La preparación se crea de forma perezosa (PrepFor) para que el estado inicial
   -- sincronizado sea pequeño y no envíe docenas de entradas vacías.
   return session
+end
+
+local function normalizeSessionState(active)
+  if not (active and active.payload) then return nil end
+  active.prep = active.prep or {}
+  for memberId, prep in pairs(active.prep) do
+    active.prep[memberId] = S.NormalizePrep(prep)
+  end
+  active.awards = active.awards or {}
+  active.queue = active.queue or {}
+  active.pendingAccess = {}
+  return active
+end
+
+function S.IsTest()
+  return S.mode == "test"
 end
 
 function S.Save()
@@ -72,34 +102,65 @@ function S.Save()
       S.active.prep[memberId] = S.NormalizePrep(prep)
     end
   end
-  WoWBisDB.active = S.active
+  if S.mode == "test" then
+    WoWBisDB.test = WoWBisDB.test or { history = {} }
+    WoWBisDB.test.history = WoWBisDB.test.history or {}
+    WoWBisDB.test.active = S.active
+  else
+    WoWBisDB.active = S.active
+  end
   WoWBisDB.version = 1
 end
 
 function S.SetActive(session)
   S.active = session
+  if S.mode == "test" and session then session.isTest = true end
   S.Save()
+end
+
+function S.UseMode(mode)
+  mode = (mode == "test") and "test" or "real"
+  if S.mode == mode then return S.active end
+  S.Save()
+  S.mode = mode
+  if S.mode == "test" then
+    S.active = normalizeSessionState(WoWBisDB.test and WoWBisDB.test.active)
+  else
+    S.active = normalizeSessionState(WoWBisDB.active)
+  end
+  return S.active
+end
+
+function S.History()
+  if S.mode == "test" then
+    WoWBisDB = WoWBisDB or {}
+    WoWBisDB.test = WoWBisDB.test or { history = {} }
+    WoWBisDB.test.history = WoWBisDB.test.history or {}
+    return WoWBisDB.test.history
+  end
+  WoWBisDB = WoWBisDB or {}
+  WoWBisDB.history = WoWBisDB.history or {}
+  return WoWBisDB.history
+end
+
+function S.ResetTest()
+  WoWBisDB = WoWBisDB or {}
+  WoWBisDB.test = { history = {}, active = nil }
+  if S.mode == "test" then S.active = nil end
 end
 
 function S.Load()
   WoWBisDB = WoWBisDB or { version = 1, history = {} }
   WoWBisDB.history = WoWBisDB.history or {}
-  local active = WoWBisDB.active
-  if active and active.payload then
-    active.prep = active.prep or {}
-    for memberId, prep in pairs(active.prep) do
-      active.prep[memberId] = S.NormalizePrep(prep)
-    end
-    active.awards = active.awards or {}
-    active.queue = active.queue or {}
-    S.active = active
-  else
-    S.active = nil
-  end
+  WoWBisDB.test = WoWBisDB.test or { history = {} }
+  WoWBisDB.test.history = WoWBisDB.test.history or {}
+  WoWBisDB.test.active = normalizeSessionState(WoWBisDB.test.active)
+  S.mode = "real"
+  S.active = normalizeSessionState(WoWBisDB.active)
   return S.active
 end
 
-function S.ImportCode(code)
+function S.ImportCode(code, testMode)
   if type(code) ~= "string" or code == "" then
     return nil, "Código vacío"
   end
@@ -118,6 +179,10 @@ function S.ImportCode(code)
   if payload.kind ~= "raid" or type(payload.members) ~= "table" or type(payload.items) ~= "table" then
     return nil, "El texto pegado no es un código de raid de WoWBis"
   end
+  if payload.test and not testMode then
+    return nil, "Este código es de prueba; ábrelo con /wb test"
+  end
+  if testMode then payload.test = true end
   payload.rankings = payload.rankings or {}
   payload.bosses = payload.bosses or {}
   payload.consumables = payload.consumables or {}
@@ -462,13 +527,23 @@ function S.GetSyncState()
       source = q.source,
     }
   end
+  local syncTargetOut = nil
+  if type(session.syncTarget) == "table" then
+    local namesOut = Array({})
+    for _, n in ipairs(session.syncTarget.names or {}) do
+      namesOut[#namesOut + 1] = n
+    end
+    syncTargetOut = { mode = session.syncTarget.mode or "channel", names = namesOut }
+  end
   return {
     sid = session.id,
+    test = session.isTest == true or nil,
     host = session.host,
     epoch = session.epoch,
     rev = session.rev,
     lootMode = session.lootMode,
     currentItemId = session.currentItemId,
+    syncTarget = syncTargetOut,
     prep = prepOut,
     awards = awardsOut,
     queue = queueOut,
@@ -478,6 +553,7 @@ end
 function S.ApplySyncState(state)
   local session = S.active
   if not session or not state or state.sid ~= session.id then return false end
+  if (state.test == true) ~= (session.isTest == true) then return false end
   if state.host and session.host and state.host ~= session.host
     and (tonumber(state.epoch) or 0) == (tonumber(session.epoch) or 0) then
     -- Otro host con la misma época: ignorar si es una transmisión más antigua.
@@ -488,6 +564,14 @@ function S.ApplySyncState(state)
   session.rev = state.rev or session.rev
   session.lootMode = state.lootMode or "ml"
   session.currentItemId = state.currentItemId
+  if type(state.syncTarget) == "table" then
+    local names = {}
+    for _, n in ipairs(state.syncTarget.names or {}) do
+      if type(n) == "string" and n ~= "" then names[#names + 1] = n end
+    end
+    session.syncTarget = { mode = state.syncTarget.mode or "channel", names = names }
+  end
+  session.denied = nil
   -- Las claves de objeto JSON vuelven como cadenas; resolver contra los IDs reales
   -- del payload (que normalmente ya son cadenas, pero pueden ser numéricos).
   local keyToMemberId = {}
@@ -528,6 +612,35 @@ end
 -- Exportación a la web
 -- ---------------------------------------------------------------------------
 
+function S.SimulateTestDrop()
+  local session = S.active
+  if not session then return nil, "No hay sesión activa" end
+  if not (session.isTest or S.mode == "test") then
+    return nil, "Simular drops solo está disponible en modo test (/wb test)"
+  end
+  local ids = {}
+  for rawId in pairs(session.payload.items or {}) do
+    local ranking = (session.payload.rankings or {})[tostring(rawId)]
+    if ranking and #ranking > 0 then
+      ids[#ids + 1] = tonumber(rawId) or rawId
+    end
+  end
+  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+  if #ids == 0 then return nil, "El código de raid no tiene objetos con candidatos" end
+  local start = tonumber(session.testDropCursor) or 0
+  for step = 1, #ids do
+    local idx = ((start + step - 1) % #ids) + 1
+    local itemId = ids[idx]
+    if not S.RecentlyAwarded(itemId, 45) and not S.QueueHasItem(itemId) then
+      session.testDropCursor = idx
+      local ok, err = S.AddDrop(itemId, nil, "test")
+      if ok then return itemId end
+      return nil, err
+    end
+  end
+  return nil, "Todos los objetos de prueba están en cola o recién repartidos"
+end
+
 function S.BuildExport()
   local session = S.active
   if not session then return nil end
@@ -566,7 +679,7 @@ function S.BuildExport()
     awards[#awards + 1] = entry
   end
   local payload = session.payload
-  return {
+  local exportData = {
     v = 1,
     type = "session",
     id = session.id,
@@ -585,6 +698,8 @@ function S.BuildExport()
     participants = participants,
     awards = awards,
   }
+  if session.isTest then exportData.test = true end
+  return exportData
 end
 
 function S.ExportCode(archive)
@@ -595,8 +710,6 @@ function S.ExportCode(archive)
     S.active.endedAt = data.endedAt
     S.active.archived = true
     S.Save()
-    WoWBisDB = WoWBisDB or { version = 1, history = {} }
-    WoWBisDB.history = WoWBisDB.history or {}
     local summary = {
       id = data.id,
       exportedAt = data.exportedAt,
@@ -606,13 +719,19 @@ function S.ExportCode(archive)
       awardCount = #data.awards,
       participantCount = #data.participants,
       code = code,
+      test = S.active.isTest == true or nil,
     }
+    local target = S.History()
     local history = { summary }
-    for _, h in ipairs(WoWBisDB.history) do
+    for _, h in ipairs(target) do
       if h.id ~= summary.id then history[#history + 1] = h end
     end
     while #history > 20 do table.remove(history) end
-    WoWBisDB.history = history
+    if S.mode == "test" then
+      WoWBisDB.test.history = history
+    else
+      WoWBisDB.history = history
+    end
   end
   return code
 end

@@ -20,7 +20,7 @@ local state = {
 
 -- Declaraciones adelantadas: Lua 5.1 resuelve los locales en tiempo de compilación,
 -- así que las funciones deben declararse antes de cualquier función que las use.
-local buildLootPanel, buildPrepPanel, buildSessionPanel, buildHistoryPanel
+local buildLootPanel, buildPrepPanel, buildSessionPanel, buildHistoryPanel, buildSyncPanel
 local currentItem, queueEntryFor
 
 local CLASS_COLORS = {
@@ -259,6 +259,7 @@ local function buildMain()
     { key = "prep", label = "Preparación" },
     { key = "session", label = "Sesión" },
     { key = "history", label = "Historial" },
+    { key = "sync", label = "Sync" },
   }
   local tabX = 14
   for _, def in ipairs(tabDefs) do
@@ -282,6 +283,7 @@ local function buildMain()
   buildPrepPanel(panels.prep)
   buildSessionPanel(panels.session)
   buildHistoryPanel(panels.history)
+  buildSyncPanel(panels.sync)
 
   tinsert(UISpecialFrames, "WoWBisMainFrame")
 end
@@ -310,17 +312,41 @@ end
 function UI.Close()
   if state.elixirPopup then state.elixirPopup:Hide() end
   state.elixirPopupMemberId = nil
+  -- Cerrar la ventana en modo test vuelve siempre a la sesión real.
+  if W.Session.IsTest() then
+    W.Session.UseMode("real")
+    if W.Sync then W.Sync.Clear() end
+    UI.OnModeChanged()
+  end
   main:Hide()
+end
+
+function UI.OnModeChanged()
+  state.selectedMemberId = nil
+  state.lastLootItemId = nil
+  state.exportCode = ""
+  state.historyCode = nil
+  state.showImport = false
+  state.importText = ""
+  if sessionUI and sessionUI.importBox then sessionUI.importBox:SetText("") end
+  if not W.Session.active then state.tab = "session" end
 end
 
 function UI.RefreshSubtitle()
   if not main or not main.subtitle then return end
   local session = W.Session.active
+  local isTest = W.Session.IsTest()
+  if isTest then
+    main.subtitle:SetTextColor(1, 0.55, 0.2)
+  else
+    main.subtitle:SetTextColor(0.55, 0.62, 0.72)
+  end
+  local prefix = isTest and "MODO TEST · " or ""
   if not session then
-    main.subtitle:SetText("Sin sesión activa · importa un código de raid en la pestaña Sesión")
+    main.subtitle:SetText(prefix .. "Sin sesión activa · importa un código de raid en la pestaña Sesión")
   else
     local p = session.payload
-    main.subtitle:SetText(string.format(
+    main.subtitle:SetText(prefix .. string.format(
       "%s · %s · %s · %s",
       p.group and p.group.name or "—",
       p.zone and p.zone.name or "—",
@@ -373,6 +399,20 @@ function buildLootPanel(panel)
     UI.Refresh()
   end)
   addBtn:SetPoint("TOPLEFT", 520, -48)
+
+  local simBtn = button(panel, "Simular drop (test)", 150, 22, function()
+    local itemId, err = W.Session.SimulateTestDrop()
+    if itemId then
+      state.selectedMemberId = nil
+      UI.SelectTab("loot")
+    elseif err then
+      W.Compat.Print(err)
+    end
+    UI.Refresh()
+  end)
+  simBtn:SetPoint("TOPLEFT", 590, -48)
+  simBtn:Hide()
+  lootUI.simBtn = simBtn
 
   local itemIcon = panel:CreateTexture(nil, "ARTWORK")
   itemIcon:SetSize(36, 36)
@@ -487,6 +527,9 @@ end
 
 local function refreshLoot()
   clearDynamic("loot")
+  if lootUI.simBtn then
+    if W.Session.IsTest() then lootUI.simBtn:Show() else lootUI.simBtn:Hide() end
+  end
   local session = W.Session.active
   if not session or not lootPanel then return end
 
@@ -1033,7 +1076,8 @@ function buildSessionPanel(panel)
   local btn = button(sessionUI.importFrame, "Importar código de raid", 200, 26, function()
     local old = W.Session.active
     local text = sessionUI.importBox:GetText()
-    local session, err = W.Session.ImportCode(text)
+    local isTest = W.Session.IsTest()
+    local session, err = W.Session.ImportCode(text, isTest)
     if not session then
       W.Compat.Print("Error: " .. tostring(err))
       if W.UI.Notify then W.UI.Notify("Error: " .. tostring(err)) end
@@ -1185,7 +1229,8 @@ local function refreshSession()
   sessionUI.activeFrame:Show()
   local p = session.payload
   sessionUI.info:SetText(string.format(
-    "Sesión %s · %s / %s · Host: %s · %d miembros · %d premios",
+    "%sSesión %s · %s / %s · Host: %s · %d miembros · %d premios",
+    session.isTest and "[TEST] " or "",
     session.id,
     p.group and p.group.name or "—",
     p.zone and p.zone.name or "—",
@@ -1274,7 +1319,7 @@ end
 local function refreshHistory()
   clearDynamic("history")
   if not historyPanel then return end
-  local history = WoWBisDB and WoWBisDB.history or {}
+  local history = W.Session.History()
   local rowH = 28
   for i, h in ipairs(history) do
     local row = CreateFrame("Frame", nil, historyUI.rowsContent)
@@ -1306,6 +1351,215 @@ local function refreshHistory()
 end
 
 -- ---------------------------------------------------------------------------
+-- Pestaña Sync (destinatarios configurados por el host)
+-- ---------------------------------------------------------------------------
+
+local syncPanel
+local syncUI = {}
+
+local function syncNameKey(name)
+  local base = string.match(tostring(name or ""), "^([^%-]+)") or tostring(name or "")
+  return string.lower(base)
+end
+
+function buildSyncPanel(panel)
+  syncPanel = panel
+  local title = label(panel, "Sincronización · destinatarios del host", 14, { 1, 0.82, 0.18 })
+  title:SetPoint("TOPLEFT", 6, -6)
+  local desc = label(panel,
+    "El host elige cómo envía el estado: por canal de raid/party/guild, por whisper solo a los seleccionados o solo en local.",
+    11, { 0.72, 0.78, 0.86 })
+  desc:SetPoint("TOPLEFT", 6, -28)
+  desc:SetWidth(820)
+  desc:SetJustifyH("LEFT")
+
+  syncUI.status = label(panel, "", 11, { 0.85, 0.9, 0.96 })
+  syncUI.status:SetPoint("TOPLEFT", 6, -48)
+  syncUI.status:SetWidth(820)
+  syncUI.status:SetJustifyH("LEFT")
+
+  local chBtn = button(panel, "Canal raid/party/guild", 170, 24, function()
+    local t = W.Sync.GetTarget()
+    local ok, err = W.Sync.SetTarget("channel", t.names)
+    if not ok and err then W.Compat.Print(err) end
+    UI.Refresh()
+  end)
+  chBtn:SetPoint("TOPLEFT", 6, -72)
+
+  local whBtn = button(panel, "Whisper a seleccionados", 190, 24, function()
+    local t = W.Sync.GetTarget()
+    local ok, err = W.Sync.SetTarget("whisper", t.names)
+    if not ok and err then W.Compat.Print(err) end
+    UI.Refresh()
+  end)
+  whBtn:SetPoint("TOPLEFT", 182, -72)
+
+  local loBtn = button(panel, "Solo yo (local)", 130, 24, function()
+    local t = W.Sync.GetTarget()
+    local ok, err = W.Sync.SetTarget("local", t.names)
+    if not ok and err then W.Compat.Print(err) end
+    UI.Refresh()
+  end)
+  loBtn:SetPoint("TOPLEFT", 378, -72)
+  syncUI.chBtn, syncUI.whBtn, syncUI.loBtn = chBtn, whBtn, loBtn
+
+  local manualBox = editBox(panel, 200, 22, false)
+  manualBox:SetPoint("TOPLEFT", 6, -108)
+  syncUI.manualBox = manualBox
+  local addManual = button(panel, "Añadir nombre", 110, 22, function()
+    local text = string.match(manualBox:GetText() or "", "^%s*(.-)%s*$")
+    manualBox:SetText("")
+    if text and text ~= "" then
+      local t = W.Sync.GetTarget()
+      local names = {}
+      for _, n in ipairs(t.names) do names[#names + 1] = n end
+      names[#names + 1] = text
+      local ok, err = W.Sync.SetTarget(t.mode, names)
+      if not ok and err then W.Compat.Print(err) end
+    end
+    UI.Refresh()
+  end)
+  addManual:SetPoint("TOPLEFT", 212, -108)
+
+  local selAll = button(panel, "Seleccionar grupo/roster", 180, 22, function()
+    local t = W.Sync.GetTarget()
+    local names = {}
+    for _, n in ipairs(t.names) do names[#names + 1] = n end
+    local group = W.Compat.GetGroupNames()
+    if group and #group > 1 then
+      for _, n in ipairs(group) do names[#names + 1] = n end
+    else
+      for _, m in ipairs((W.Session.active and W.Session.active.payload.members) or {}) do
+        if m.name then names[#names + 1] = m.name end
+      end
+    end
+    local ok, err = W.Sync.SetTarget(t.mode, names)
+    if not ok and err then W.Compat.Print(err) end
+    UI.Refresh()
+  end)
+  selAll:SetPoint("TOPLEFT", 328, -108)
+
+  local clearAll = button(panel, "Quitar todos", 110, 22, function()
+    local t = W.Sync.GetTarget()
+    local ok, err = W.Sync.SetTarget(t.mode, {})
+    if not ok and err then W.Compat.Print(err) end
+    UI.Refresh()
+  end)
+  clearAll:SetPoint("TOPLEFT", 512, -108)
+  syncUI.selAll, syncUI.clearAll, syncUI.addManual = selAll, clearAll, addManual
+
+  local hint = label(panel,
+    "Solo el host puede cambiarlo. Marcados = reciben estado y pueden enviar operaciones. Con «Whisper» se intenta whisper de addon y, si el cliente no lo admite, se envía por el canal con destinatario explícito.",
+    10, { 0.5, 0.57, 0.66 })
+  hint:SetPoint("TOPLEFT", 6, -138)
+  hint:SetWidth(820)
+  hint:SetJustifyH("LEFT")
+
+  local scroll, content, slider, update = createScroll(panel, 820, 320)
+  scroll:SetPoint("TOPLEFT", 6, -172)
+  syncUI.scroll = scroll
+  syncUI.rowsContent = content
+  syncUI.updateScroll = update
+end
+
+local function refreshSync()
+  clearDynamic("sync")
+  if not syncPanel then return end
+  local session = W.Session.active
+  local function setEnabled(b, enabled)
+    if enabled then b:Enable() else b:Disable() end
+  end
+  if not session then
+    syncUI.status:SetText("Sin sesión activa. Importa un código de raid (en modo test usa /wb test).")
+    for _, b in ipairs({ syncUI.chBtn, syncUI.whBtn, syncUI.loBtn, syncUI.addManual, syncUI.selAll, syncUI.clearAll }) do
+      setEnabled(b, false)
+    end
+    syncUI.updateScroll(0)
+    return
+  end
+
+  local t = W.Sync.GetTarget(session)
+  local isHost = session.isHost == true
+  local modeLabel
+  if t.mode == "channel" then
+    modeLabel = "Canal " .. tostring(W.Compat.SyncChannel() or "sin canal")
+  elseif t.mode == "whisper" then
+    modeLabel = "Whisper a " .. tostring(#t.names) .. " destinatario(s)"
+  else
+    modeLabel = "Solo yo (local)"
+  end
+  syncUI.status:SetText((session.isTest and "[TEST] " or "") .. tostring(W.Sync.StatusText()) .. " · Envío: " .. modeLabel)
+  setEnabled(syncUI.chBtn, isHost)
+  setEnabled(syncUI.whBtn, isHost)
+  setEnabled(syncUI.loBtn, isHost)
+  setEnabled(syncUI.addManual, isHost)
+  setEnabled(syncUI.selAll, isHost)
+  setEnabled(syncUI.clearAll, isHost)
+
+  local selectedSet = {}
+  for _, n in ipairs(t.names) do selectedSet[syncNameKey(n)] = n end
+  local me = syncNameKey(W.Compat.PlayerName())
+  local candidates, seen = {}, {}
+  local function addCandidate(name, pending)
+    if type(name) ~= "string" or name == "" then return end
+    local key = syncNameKey(name)
+    if key == me then return end
+    local c = seen[key]
+    if not c then
+      c = { name = name, selected = selectedSet[key] ~= nil, pending = false }
+      seen[key] = c
+      candidates[#candidates + 1] = c
+    end
+    if pending then c.pending = true end
+  end
+  for _, n in ipairs(t.names) do addCandidate(n, false) end
+  for _, n in ipairs(W.Compat.GetGroupNames()) do addCandidate(n, false) end
+  for _, m in ipairs(session.payload.members or {}) do
+    if m.name then addCandidate(m.name, false) end
+  end
+  for _, n in ipairs(W.Sync.GetPending and W.Sync.GetPending() or {}) do addCandidate(n, true) end
+  table.sort(candidates, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
+
+  local rowH = 24
+  for i, c in ipairs(candidates) do
+    local row = CreateFrame("Frame", nil, syncUI.rowsContent)
+    row:SetSize(800, rowH)
+    row:SetPoint("TOPLEFT", 0, -((i - 1) * rowH))
+    track("sync", row)
+    local text = (c.selected and "[x] " or "[ ] ") .. c.name
+    if c.pending then text = text .. " · solicita acceso" end
+    local b = button(row, text, 440, 21, function()
+      if not isHost then return end
+      local current = W.Sync.GetTarget()
+      local names = {}
+      local foundKey = syncNameKey(c.name)
+      if c.selected then
+        for _, n in ipairs(current.names) do
+          if syncNameKey(n) ~= foundKey then names[#names + 1] = n end
+        end
+      else
+        for _, n in ipairs(current.names) do names[#names + 1] = n end
+        names[#names + 1] = c.name
+      end
+      local ok, err = W.Sync.SetTarget(current.mode, names)
+      if not ok and err then W.Compat.Print(err) end
+      UI.Refresh()
+    end)
+    b:SetPoint("TOPLEFT", 4, -1)
+    if not isHost then b:Disable() end
+    track("sync", b)
+  end
+  if #candidates == 0 then
+    local fs = label(syncUI.rowsContent, "No hay miembros de grupo/roster. Añade nombres a mano arriba.", 11, { 0.55, 0.6, 0.68 })
+    fs:SetPoint("TOPLEFT", 6, -8)
+    track("sync", fs)
+    syncUI.updateScroll(0)
+  else
+    syncUI.updateScroll(#candidates * rowH + 6)
+  end
+end
+
+-- ---------------------------------------------------------------------------
 -- Refresh global
 -- ---------------------------------------------------------------------------
 
@@ -1328,6 +1582,8 @@ function UI.Refresh()
     refreshSession()
   elseif state.tab == "history" then
     refreshHistory()
+  elseif state.tab == "sync" then
+    refreshSync()
   end
   if state.elixirPopup and state.elixirPopup:IsShown() then
     if W.Session.active and state.tab == "prep" and state.elixirPopupMemberId then

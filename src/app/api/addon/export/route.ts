@@ -10,15 +10,17 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const zoneId = Number(searchParams.get("zoneId"));
   const groupId = searchParams.get("groupId") || "all";
+  const test = searchParams.get("test") === "1" || searchParams.get("test") === "true";
   if (!Number.isFinite(zoneId) || zoneId <= 0) {
     return NextResponse.json({ error: "zoneId inválido" }, { status: 400 });
   }
   const [roster, config] = await Promise.all([getRoster(), getConfig()]);
-  const built = buildAddonExportPayload(roster, config, zoneId, groupId);
+  const built = buildAddonExportPayload(roster, config, zoneId, groupId, { test });
   if (!built) return NextResponse.json({ error: "Zona o grupo no encontrado" }, { status: 404 });
   const { payload, code } = built;
   return NextResponse.json({
     code,
+    test,
     size: code.length,
     stats: {
       members: payload.members.length,

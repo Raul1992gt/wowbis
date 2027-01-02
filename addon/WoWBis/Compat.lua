@@ -235,15 +235,52 @@ function C.RegisterPrefix(prefix)
   end
 end
 
-function C.SendAddon(prefix, msg, channel)
+function C.SendAddon(prefix, msg, channel, target)
   if not channel then return false end
   if C_ChatInfo and C_ChatInfo.SendAddonMessage then
-    local ok = pcall(C_ChatInfo.SendAddonMessage, prefix, msg, channel)
-    return ok
+    local ok, res = pcall(C_ChatInfo.SendAddonMessage, prefix, msg, channel, target)
+    if not ok or res == false then return false end
+    -- En clientes modernos devuelve un enum: 0 = Success.
+    if type(res) == "number" and res ~= 0 then return false end
+    return true
   end
   if SendAddonMessage then
-    local ok = pcall(SendAddonMessage, prefix, msg, channel)
-    return ok
+    -- La API clásica de 1.x no admite whispers de addon: devolvemos false para
+    -- que el llamante use el canal de grupo con destinatario explícito.
+    if channel == "WHISPER" then return false end
+    local ok, res = pcall(SendAddonMessage, prefix, msg, channel, target)
+    return ok and res ~= false
   end
   return false
+end
+
+-- Nombres de los miembros del grupo/raid actual (incluido el jugador).
+function C.GetGroupNames()
+  local names, seen = {}, {}
+  local function add(name)
+    if type(name) ~= "string" or name == "" then return end
+    local key = string.lower(name)
+    if seen[key] then return end
+    seen[key] = true
+    names[#names + 1] = name
+  end
+  add(UnitName("player"))
+  if IsInRaid and IsInRaid() then
+    local total = (GetNumGroupMembers and GetNumGroupMembers()) or 40
+    for i = 1, total do
+      local name
+      if GetRaidRosterInfo then
+        local ok, n = pcall(GetRaidRosterInfo, i)
+        if ok then name = n end
+      end
+      if not name and UnitName then name = UnitName("raid" .. i) end
+      add(name)
+    end
+  elseif IsInGroup and IsInGroup() then
+    if UnitName then
+      for i = 1, 4 do add(UnitName("party" .. i)) end
+    end
+    add(UnitName("player"))
+  end
+  return names
 end

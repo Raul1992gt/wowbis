@@ -169,6 +169,7 @@ export function summarizeSession(session: RaidSession): RaidSessionSummary {
     presentCount: participants.filter((p) => p.present === true).length,
     awardCount: awards.length,
     mainAwardCount: awards.filter((a) => a.kind === "main" || a.kind === "offspec").length,
+    ...(session.isTest ? { isTest: true } : {}),
   };
 }
 
@@ -219,6 +220,15 @@ export async function saveSession(session: RaidSession): Promise<RaidSession> {
   const merged = [next, ...local.filter((s) => s.id !== next.id)];
   writeLocal(LOCAL_SESSIONS, merged.slice(0, 200));
   return next;
+}
+
+export async function deleteTestSessions(): Promise<number> {
+  const sessions = await listSessions();
+  const tests = sessions.filter((s) => s.isTest);
+  for (const session of tests) {
+    await deleteSession(session.id);
+  }
+  return tests.length;
 }
 
 export async function deleteSession(id: string): Promise<boolean> {

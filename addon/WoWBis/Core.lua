@@ -111,16 +111,96 @@ local function probe()
   end
 end
 
+local function switchMode(mode)
+  local previous = W.Session.mode
+  if mode == "test" and previous ~= "test" then
+    W.Session.UseMode("test")
+    if W.Sync then W.Sync.Clear() end
+    if W.UI and W.UI.OnModeChanged then W.UI.OnModeChanged() end
+  elseif mode == "real" and previous == "test" then
+    W.Session.UseMode("real")
+    if W.Sync then W.Sync.Clear() end
+    if W.UI and W.UI.OnModeChanged then W.UI.OnModeChanged() end
+  end
+end
+
+local function selfTest()
+  local results = {}
+  local function check(name, fn)
+    local ok, err = pcall(fn)
+    results[#results + 1] = { name = name, ok = ok, err = err }
+  end
+  check("JSON ida y vuelta", function()
+    local t = { a = "hola\nmundo\0fin", list = { 1, 2, 3 } }
+    local code = W.Json.Encode(t)
+    local back = W.Json.Decode(code)
+    assert(back.a == t.a, "texto distinto")
+    assert(#back.list == 3, "lista distinta")
+  end)
+  check("Evaluación de ranking", function()
+    local s = W.Session.active
+    assert(s, "sin sesión activa")
+    local pickedId, rows
+    for raw, list in pairs(s.payload.rankings or {}) do
+      if type(list) == "table" and #list > 0 then
+        local itemId = tonumber(raw) or raw
+        local r = W.Evaluation.Rank(s, itemId)
+        if r and #r > 0 then
+          pickedId = itemId
+          rows = r
+          break
+        end
+      end
+    end
+    assert(pickedId, "sin objetos con candidatos rankeables")
+    assert(rows and #rows > 0, "sin filas")
+  end)
+  check("Exportación de sesión", function()
+    local s = W.Session.active
+    assert(s, "sin sesión activa")
+    local data = W.Session.BuildExport()
+    assert(data and data.type == "session", "export inválido")
+    local code = W.Json.Encode(data)
+    local back = W.Json.Decode(code)
+    assert(back.id == s.id, "id distinto")
+    if s.isTest then assert(back.test == true, "falta marca test") end
+  end)
+  local fails = 0
+  W.Compat.Print("Autotest WoWBis (" .. tostring(W.Session.mode) .. "):")
+  for _, r in ipairs(results) do
+    if r.ok then
+      W.Compat.Print("  [OK] " .. r.name)
+    else
+      fails = fails + 1
+      W.Compat.Print("  [FALLO] " .. r.name .. ": " .. tostring(r.err))
+    end
+  end
+  W.Compat.Print(fails == 0 and "Autotest correcto." or ("Autotest con " .. fails .. " fallo(s)."))
+end
+
 SLASH_WOWBIS1 = "/wb"
 SLASH_WOWBIS2 = "/wowbis"
 SlashCmdList["WOWBIS"] = function(input)
-  local cmd = string.lower(string.match(input or "", "^%s*(%S*)"))
+  local raw = string.match(input or "", "^%s*(.-)%s*$") or ""
+  local cmd, rest = string.match(raw, "^(%S*)%s*(.*)$")
+  cmd = string.lower(cmd or "")
+  rest = string.lower(rest or "")
   if cmd == "probe" then
     probe()
     return
   end
   if cmd == "help" then
-    W.Compat.Print("/wb → abrir la ventana · /wb probe → mostrar build, locale y buffs (para mapear auras) · /wb host → tomar control de la sesión · /wb export → mostrar código de sesión")
+    W.Compat.Print("/wb → sesión real · /wb test → modo test aislado · /wb test auto → autotest · /wb probe → build, locale y buffs · /wb host → tomar control de la sesión · /wb export → mostrar código de sesión")
+    return
+  end
+  if cmd == "test" then
+    if rest == "auto" then
+      selfTest()
+      return
+    end
+    switchMode("test")
+    W.Compat.Print("Modo TEST activado (/wb para volver a la sesión real).")
+    if W.UI then W.UI.Open() end
     return
   end
   if cmd == "host" then
@@ -136,7 +216,9 @@ SlashCmdList["WOWBIS"] = function(input)
     end
     return
   end
+  -- Abrir con /wb siempre entra en la sesión real.
+  switchMode("real")
   if W.UI then W.UI.Open() end
 end
 
-W.Core = { Probe = probe }
+W.Core = { Probe = probe, SelfTest = selfTest }
